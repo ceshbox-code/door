@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Core;
 
 /**
- * Матрица прав по ролям (ТЗ, раздел 9). Единственный источник истины:
+ * Матрица прав по ролям (ТЗ, раздел 9; дополнение 2.2, раздел 23.9). Единственный источник истины:
  * проверка выполняется на сервере в Guard при каждом запросе.
  * Права «_own» дополнительно требуют проверки владельца записи в самом сервисе.
  */
@@ -13,10 +13,11 @@ final class Permissions
     public const ALL = [
         'users.manage', 'work_types.manage', 'work_types.view', 'work_types.view_all', 'rates.manage', 'rates.view',
         'work.register', 'work.register_for_others', 'work.view_own', 'work.view_all', 'work.void', 'work.review',
-        'doors.lookup', 'doors.view', 'doors.create',
+        'doors.lookup', 'doors.view', 'doors.create', 'doors.grade',
         'photos.view', 'photos.delete',
         'finance.view_own', 'finance.view_all', 'finance.manage',
         'stats.view', 'reports.export', 'audit.view', 'settings.manage',
+        'stock.view', 'prices.propose', 'prices.approve', 'sales.create', 'sales.void', 'sales.view_all',
     ];
 
     /**
@@ -24,8 +25,13 @@ final class Permissions
      * создаёт и изменяет только директор. Администратор их видит (work_types.view_all, rates.view,
      * finance.view_all), но не изменяет.
      * Приёмку выполненных работ (work.review, ТЗ 2.1) выполняет только директор.
+     * Склад и продажи (ТЗ 2.2): администратор только смотрит (stock.view, sales.view_all). Предлагать цены и продавать
+     * может менеджер, утверждать цены и корректировать качество двери — директор.
      */
-    public const OWNER_EXCLUDED = ['work_types.manage', 'rates.manage', 'finance.manage', 'work.review'];
+    public const OWNER_EXCLUDED = [
+        'work_types.manage', 'rates.manage', 'finance.manage', 'work.review',
+        'doors.grade', 'prices.propose', 'prices.approve', 'sales.create', 'sales.void',
+    ];
 
     private const MATRIX = [
         'master' => [
@@ -34,6 +40,12 @@ final class Permissions
         'director' => [
             'work.view_all', 'work.review', 'work_types.view', 'work_types.view_all', 'work_types.manage', 'rates.view', 'rates.manage', 'doors.view', 'doors.lookup', 'photos.view',
             'finance.view_all', 'finance.manage', 'stats.view', 'reports.export',
+            'doors.grade', 'stock.view', 'prices.approve', 'sales.view_all',
+        ],
+        // Менеджер (ТЗ 2.2, 23.5): только склад и продажи. Намеренно НЕТ doors.view, photos.view и финансовых прав:
+        // иначе он увидел бы исполнителей, расценки и суммы начислений.
+        'manager' => [
+            'stock.view', 'prices.propose', 'sales.create', 'sales.void',
         ],
     ];
 

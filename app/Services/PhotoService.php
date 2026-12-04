@@ -10,6 +10,7 @@ use App\Helpers\Dates;
 use App\Helpers\Input;
 use App\Models\Photo;
 use App\Repositories\PhotoRepository;
+use App\Repositories\StockRepository;
 use App\Repositories\WorkRecordRepository;
 use App\Validators\WorkRecordValidator;
 use Throwable;
@@ -53,6 +54,19 @@ final class PhotoService
     {
         return Permissions::can($actor['role'], 'photos.view')
             || (Permissions::can($actor['role'], 'work.view_own') && $ownerId === (int) $actor['id']);
+    }
+
+    /**
+     * Фото для выдачи файла: как раньше (владелец работы или право photos.view), а менеджеру — только фото
+     * действующих работ по дверям, которые сейчас на малом складе (ТЗ 2.2, 23.10).
+     */
+    private function canSeePhoto(array $actor, array $photo): bool
+    {
+        if ($this->canSeeRecord($actor, (int) $photo['owner_id'])) {
+            return true;
+        }
+        return Permissions::can($actor['role'], 'stock.view')
+            && (new StockRepository())->photoOnSmallWarehouse((int) $photo['id']);
     }
 
     /** Фотографии работы (права как на просмотр самой работы; чужую запись исполнителю не раскрываем). */
@@ -121,7 +135,7 @@ final class PhotoService
     public function file(array $actor, int $id, string $variant): array
     {
         $p = $id > 0 ? $this->photos->findWithOwner($id) : null;
-        if ($p === null || !$this->canSeeRecord($actor, (int) $p['owner_id'])) {
+        if ($p === null || !$this->canSeePhoto($actor, $p)) {
             throw new ApiException('NOT_FOUND', 'Фотография не найдена', 404);
         }
         if (!in_array($variant, ['optimized', 'original'], true)) {

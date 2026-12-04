@@ -56,6 +56,7 @@ final class WorkTypeService
     public function create(array $actor, array $input, string $ip): array
     {
         $d = WorkTypeValidator::create($input);
+        WorkTypeValidator::assertGradeNeedsDoor((bool) $d['requires_grade'], (bool) $d['door_required']);
         if ($this->types->findByName($d['name']) !== null) {
             throw new ApiException('WORK_TYPE_EXISTS', 'Вид работы с таким названием уже существует', 409);
         }
@@ -87,10 +88,14 @@ final class WorkTypeService
                     throw new ApiException('WORK_TYPE_EXISTS', 'Вид работы с таким названием уже существует', 409);
                 }
             }
+            WorkTypeValidator::assertGradeNeedsDoor(
+                $d['requires_grade'] ?? (bool) (int) $row['requires_grade'],
+                $d['door_required'] ?? (bool) (int) $row['door_required']
+            );
             $old = [];
             $new = [];
             foreach ($d as $k => $v) {
-                $cur = in_array($k, ['door_required', 'allow_multiple_per_door'], true) ? (bool) (int) $row[$k] : $row[$k];
+                $cur = in_array($k, ['door_required', 'allow_multiple_per_door', 'requires_grade'], true) ? (bool) (int) $row[$k] : $row[$k];
                 if ($cur !== $v) {
                     $old[$k] = $cur;
                     $new[$k] = $v;

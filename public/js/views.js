@@ -3,6 +3,8 @@
 (function (w) {
   const { h, clear, money, qty, dt, day, errBox, alert, modal, pager, uuid, periodPicker } = UI;
   const can = (ctx, p) => ctx.permissions.includes(p);
+  const needsGrade = t => !!(t && t.requires_grade);
+  const GRADE_NAMES = { commercial: 'Товарная', restored: 'Восстановленная', substandard: 'Некондиционная' };
 
   // ------------------------------------------------------------------ общие блоки
 
@@ -28,6 +30,7 @@
         h('dt', {}, 'Дверь'), h('dd', {}, rec.door ? h('a', { href: '#/doors/' + rec.door.number, onclick: close }, rec.door.number) : '—'),
         h('dt', {}, 'Исполнитель'), h('dd', {}, rec.user.full_name),
         h('dt', {}, 'Количество'), h('dd', {}, qty(rec.quantity) + ' ' + rec.unit),
+        rec.door_grade ? [h('dt', {}, 'Качество двери'), h('dd', {}, GRADE_NAMES[rec.door_grade] || rec.door_grade)] : null,
         h('dt', {}, 'Расценка'), h('dd', { class: 'money' }, money(rec.unit_price)),
         h('dt', {}, 'Начислено'), h('dd', { class: 'money' }, money(rec.total_amount)),
         h('dt', {}, 'Выполнено'), h('dd', {}, dt(rec.completed_at)),
@@ -56,7 +59,8 @@
       }
       actions.appendChild(h('button', { class: 'btn secondary', onclick: close }, 'Закрыть'));
       return [h('h1', {}, 'Работа №' + rec.id, ' ', reviewTag(rec)),
-        kv, h('h2', {}, 'Фотографии'), photoGallery(rec.id), actions];
+        kv, reviewable && rec.door_grade ? h('p', { class: 'muted' }, 'Качество будет записано в дверь после приёмки. Изменить его можно в карточке двери (кнопка «Изменить качество»).') : null,
+        h('h2', {}, 'Фотографии'), photoGallery(rec.id), actions];
     });
   }
 
@@ -119,10 +123,15 @@
       const comment = h('textarea', { placeholder: 'Что исправлено' }, '');
       comment.value = rec.comment || '';
       const msg = h('div'); const prog = h('div', { class: 'muted' });
+      const gradeSel = h('select', {}, h('option', { value: '' }, rec.door_grade ? 'Оставить: ' + (GRADE_NAMES[rec.door_grade] || rec.door_grade) : 'Выберите качество…'), Object.entries(GRADE_NAMES).map(([v, l]) => h('option', { value: v }, l)));
+      const gradeBox = h('div', { class: 'hidden' }, h('label', {}, 'Качество двери'), gradeSel);
+      loadTypes(false).then(ts => { const t = ts.find(x => x.id === rec.work_type.id); if (t && t.requires_grade) gradeBox.classList.remove('hidden'); }).catch(() => {});
       const ok = h('button', { class: 'btn', onclick: async () => {
+        if (!gradeBox.classList.contains('hidden') && !rec.door_grade && !gradeSel.value) { clear(msg).appendChild(alert('err', 'Выберите качество двери')); return; }
         const fd = new FormData();
         Array.from(files.files).forEach(f => fd.append('photos[]', f));
         fd.append('quantity', q.value.trim().replace(',', '.'));
+        if (gradeSel.value) fd.append('door_grade', gradeSel.value);
         fd.append('comment', comment.value.trim());
         ok.disabled = true; clear(msg);
         try { await Api.upload('/work-records/' + rec.id + '/resubmit', fd, {}, p => { prog.textContent = 'Отправка: ' + Math.round(p * 100) + '%'; }); close(); done(); }
@@ -131,7 +140,7 @@
       return [h('h1', {}, 'Исправление работы №' + rec.id),
         rec.review && rec.review.reject_reason ? h('div', { class: 'alert err' }, 'Причина отказа: ' + rec.review.reject_reason) : null,
         h('label', {}, 'Новые фотографии (по желанию)'), files,
-        h('label', {}, 'Количество, ' + rec.unit), q,
+        h('label', {}, 'Количество, ' + rec.unit), q, gradeBox,
         h('label', {}, 'Комментарий'), comment,
         h('p', { class: 'muted' }, 'Старые фото сохранятся. Расценка не меняется. Начисление появится только после приёмки.'),
         msg, prog, h('div', { class: 'row', style: 'margin-top:1rem' }, ok, h('button', { class: 'btn secondary', onclick: close }, 'Отмена'))];
@@ -170,7 +179,7 @@
 
   async function home(ctx, root) {
     root.appendChild(h('h1', {}, 'Главная'));
-    await (can(ctx, 'stats.view') ? homeStats(ctx, root) : homeMaster(ctx, root));
+    await (can(ctx, 'stats.view') ? homeStats(ctx, root) : can(ctx, 'finance.view_own') ? homeMaster(ctx, root) : homeStock(ctx, root));
     if (w.Offline && can(ctx, 'work.register')) { const q = await Offline.panel(ctx); if (q) root.appendChild(q); }     // неотправленные работы
     if (w.Bio && !ctx.offline) { const bio = await Bio.card(ctx).catch(() => null); if (bio) root.appendChild(bio); }   // вход по биометрии (все роли)
   }
@@ -204,6 +213,13 @@
     if (list.total > 10) box.appendChild(h('p', {}, h('a', { href: '#/works' }, 'Все мои работы →')));
   }
 
+  /** Менеджер (ТЗ 2.2): финансовых прав нет, поэтому сводку мастера не запрашиваем. Экран склада — этап 4. */
+  function homeStock(ctx, root) {
+    root.appendChild(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Склад и продажи'),
+      h('p', { class: 'muted' }, 'Выберите раздел.'),
+      h('div', { class: 'row' }, h('a', { class: 'btn big', href: '#/stock' }, '📦 Малый склад'), h('a', { class: 'btn big secondary', href: '#/sales' }, '💳 Мои продажи'))));
+  }
+
   async function homeStats(ctx, root) {
     const out = h('div');
     const picker = periodPicker('this_month', () => load());
@@ -233,6 +249,7 @@
               items.map(i => h('div', { style: 'height:' + Math.round(i.works_count / max * 100) + '%', title: day(i.date) + ': ' + i.works_count }))),
             h('div', { class: 'muted', style: 'display:flex;justify-content:space-between;font-size:.8rem' }, h('span', {}, day(items[0].date)), h('span', {}, day(items[items.length - 1].date)))));
         }
+        if (can(ctx, 'sales.view_all') && w.StockUI) out.appendChild(await w.StockUI.warehouseBlock(q));      // ТЗ 2.2, 23.12: склад и выручка
         const wt = await Api.get('/stats/work-types', q);
         if (wt.items && wt.items.length) {
           out.appendChild(h('h2', {}, 'По видам работ'));
@@ -265,6 +282,9 @@
     let types;
     try { types = await loadTypes(false); } catch (e) { holder.appendChild(errBox(e)); return; }
     if (!types.length) { holder.appendChild(alert('err', 'Нет доступных видов работ. Обратитесь к администратору.')); return; }
+    if (types.every(t => t.requires_grade === undefined)) {     // список из кэша телефона, сохранённого до обновления: без признака качества форма отправила бы ремонт без оценки
+      holder.appendChild(alert('err', 'Список видов работ на телефоне устарел. Откройте этот экран один раз при подключении к интернету — после этого он будет работать и без связи.')); return;
+    }
     renderForm();
 
     /* Набор работ: на одной двери можно зарегистрировать несколько видов работ сразу (например, ремонт и упаковку).
@@ -314,7 +334,7 @@
           clear(r.sel);
           types.filter(t => String(t.id) === cur || !taken.has(String(t.id))).forEach(t => r.sel.appendChild(h('option', { value: t.id }, t.name)));
           if (cur) r.sel.value = cur;
-          r.unit.textContent = r.type().unit;
+          r.unit.textContent = r.type().unit; r.gradeBox.classList.toggle('hidden', !needsGrade(r.type()));
         });
         rows.forEach((r, i) => { r.title.textContent = rows.length > 1 ? 'Работа ' + (i + 1) : ''; r.removeBtn.classList.toggle('hidden', rows.length < 2 || r.status === 'done' || busy); });
         addBtn.classList.toggle('hidden', rows.length >= types.length || busy);
@@ -337,8 +357,12 @@
         r.camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'hidden' });
         r.gallery = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', multiple: true, class: 'hidden' });
         r.type = () => types.find(t => String(t.id) === r.sel.value);
+        r.grade = h('select', { id: 'g' + n }, h('option', { value: '' }, 'Выберите качество…'), Object.entries(GRADE_NAMES).map(([v, l]) => h('option', { value: v }, l)));
+        r.gradeBox = h('div', { class: 'hidden' }, h('label', { for: 'g' + n }, 'Качество двери (обязательно)'), r.grade,
+          h('p', { class: 'muted' }, 'Товарная — на главный склад; восстановленная и некондиционная — на малый склад для продажи. Директор проверит оценку при приёмке.'));
         r.controls = h('div', {},
           h('label', { for: 'q' + n }, 'Количество'), h('div', { class: 'row', style: 'align-items:center' }, r.qty, r.unit),
+          r.gradeBox,
           h('label', {}, 'Фотографии (обязательно, для каждой работы свои)'),
           h('div', { class: 'row' },
             h('button', { class: 'btn secondary', type: 'button', onclick: () => r.camera.click() }, '📷 Сделать фото'),
@@ -392,7 +416,7 @@
       // ---- состояние отправки
       function setBusy(v) {
         busy = v; submit.disabled = v; doorNum.disabled = v;
-        rows.forEach(r => { if (r.status !== 'done') { r.sel.disabled = v; r.qty.disabled = v; r.comment.disabled = v; } });
+        rows.forEach(r => { if (r.status !== 'done') { r.sel.disabled = v; r.qty.disabled = v; r.comment.disabled = v; r.grade.disabled = v; } });
         if (v) submit.textContent = 'Отправка…';
         refreshTypes();
       }
@@ -411,6 +435,7 @@
         if (doorMode === 'new' && !door) fd.append('new_door', 'true');     // дверь создаёт первая работа набора
         else if (door) fd.append('door_number', door);
         fd.append('quantity', qtyOf(r));
+        if (needsGrade(r.type()) && r.grade.value) fd.append('door_grade', r.grade.value);
         if (r.comment.value.trim()) fd.append('comment', r.comment.value.trim());
         r.files.forEach(f => fd.append('photos[]', f, f.name));
         return fd;
@@ -423,7 +448,7 @@
         const items = list.map((r, i) => {
           const t = r.type();
           const mode = door ? 'existing' : doorMode === 'new' ? (i === 0 ? 'new' : 'follow') : 'none';
-          return { key: r.key, files: r.files, attempted: !!firstAttempted && i === 0, fields: { work_type_id: t.id, work_type_name: t.name, unit: t.unit, quantity: qtyOf(r),
+          return { key: r.key, files: r.files, attempted: !!firstAttempted && i === 0, fields: { work_type_id: t.id, work_type_name: t.name, unit: t.unit, quantity: qtyOf(r), door_grade: needsGrade(t) ? r.grade.value : '',
             door_mode: mode, door_number: door || '', comment: r.comment.value.trim(), group: mode === 'new' || mode === 'follow' ? group : '' } };
         });
         try { savedOffline(await Offline.addDrafts(ctx.user.id, items), rows.filter(r => r.status === 'done').map(r => r.rec)); }
@@ -438,7 +463,11 @@
         clear(msg);
         const todo = rows.filter(r => r.status !== 'done');
         let bad = false;
-        todo.forEach(r => { clear(r.msg); if (!r.files.length) { r.msg.appendChild(alert('err', 'Добавьте хотя бы одну фотографию к этой работе')); bad = true; } });
+        todo.forEach(r => {
+          clear(r.msg);
+          if (!r.files.length) { r.msg.appendChild(alert('err', 'Добавьте хотя бы одну фотографию к этой работе')); bad = true; }
+          if (needsGrade(r.type()) && !r.grade.value) { r.msg.appendChild(alert('err', 'Выберите качество двери')); bad = true; }
+        });
         let door = lockedDoor;
         if (!door && doorMode === 'existing') {
           door = doorNum.value.trim();
@@ -645,6 +674,11 @@
     try { d = await Api.get('/doors/number/' + encodeURIComponent(number)); } catch (e) { root.appendChild(errBox(e)); return; }
     root.appendChild(h('h1', {}, 'Дверь ' + d.number));
     root.appendChild(h('p', { class: 'muted' }, 'Создана ' + dt(d.created_at)));
+    if (d.grade !== undefined && can(ctx, 'doors.view')) {
+      const SL = w.StockLogic;
+      root.appendChild(h('p', {}, 'Качество: ', h('strong', {}, GRADE_NAMES[d.grade] || 'без оценки'), ' · ', SL ? SL.locationName(d.location) : d.location,
+        can(ctx, 'doors.grade') && d.location !== 'sold' && w.StockUI ? [' ', h('button', { class: 'btn secondary', type: 'button', onclick: () => w.StockUI.gradeDialog(d, () => route()) }, 'Изменить качество')] : null));
+    }
     if (d.history) {
       root.appendChild(h('h2', {}, 'История операций'));
       root.appendChild(d.history.length ? worksTable(ctx, d.history, () => route()) : h('p', { class: 'muted' }, 'Операций нет.'));
@@ -663,15 +697,28 @@
     let users = [];
     if (can(ctx, 'users.manage')) { try { users = (await Api.get('/users', { per_page: 200 })).items; } catch (e) { /* список необязателен */ } }
     else if (can(ctx, 'finance.view_all')) { try { users = (await Api.get('/finance/balances')).items.map(r => r.user); } catch (e) { /* список необязателен */ } }
+    let managers = [];
+    if (can(ctx, 'sales.view_all')) { try { managers = (await Api.get('/sales/managers')).items; } catch (e) { /* список необязателен */ } }
     const picker = periodPicker('this_month');
     const typeSel = h('select', {}, h('option', { value: '' }, 'Все виды'), types.map(t => h('option', { value: t.id }, t.name)));
     const userSel = users.length ? h('select', {}, h('option', { value: '' }, 'Все исполнители'), users.map(u => h('option', { value: u.id }, u.full_name))) : null;
     const door = h('input', { type: 'search', placeholder: 'D-000123' });
     const payStatus = h('select', {}, [['posted', 'Подтверждённые'], ['draft', 'Черновики'], ['cancelled', 'Отменённые'], ['all', 'Все']].map(([v, l]) => h('option', { value: v }, l)));
     const dsSel = h('select', {}, [['works', 'Выполненные работы'], ['payments', 'Выплаты'], ['balances', 'Остатки по исполнителям'], ['stats-users', 'Статистика по исполнителям'],
-      ['stats-types', 'Статистика по видам работ'], ['stats-daily', 'Статистика по дням'], ['stats-doors', 'Статистика по дверям']].map(([v, l]) => h('option', { value: v }, l)));
+      ['stats-types', 'Статистика по видам работ'], ['stats-daily', 'Статистика по дням'], ['stats-doors', 'Статистика по дверям'],
+      ['sales', 'Продажи'], ['stock', 'Остатки по складам (двери)'], ['stock-summary', 'Остатки по складам (сводка)']].map(([v, l]) => h('option', { value: v }, l)));
     const msg = h('div');
     const payslips = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Расчётные листы (PDF)'), h('p', { class: 'muted' }, 'Загрузка…'));
+    // ТЗ 2.2, 23.12: условия для отчётов «Продажи» и «Остатки по складам» (качество, менеджер, статус продаж, склад)
+    const whGrade = h('select', {}, h('option', { value: '' }, 'Любое качество'), [['commercial', 'Товарная'], ['restored', 'Восстановленная'], ['substandard', 'Некондиционная']].map(([v, l]) => h('option', { value: v }, l)));
+    const whSeller = managers.length ? h('select', {}, h('option', { value: '' }, 'Все менеджеры'), managers.map(m => h('option', { value: m.id }, m.full_name))) : null;
+    const whStatus = h('select', {}, [['active', 'Только действующие'], ['voided', 'Только отменённые'], ['all', 'Все, включая отменённые']].map(([v, l]) => h('option', { value: v }, l)));
+    const whLocation = h('select', {}, [['stock', 'Главный и малый склад'], ['main_warehouse', 'Главный склад'], ['small_warehouse', 'Малый склад'], ['sold', 'Проданные'], ['all', 'Все двери']].map(([v, l]) => h('option', { value: v }, l)));
+    const whExtra = ds => {
+      if (ds === 'sales') return { grade: whGrade.value, seller_id: whSeller ? whSeller.value : '', status: whStatus.value };
+      if (ds === 'stock') return { grade: whGrade.value, location: whLocation.value };
+      return {};
+    };
 
     const filters = () => {
       const q = picker.get();
@@ -712,20 +759,25 @@
         h('div', { class: 'row' },
           dl('Производственный отчёт', '/export/pdf/production'),
           dl('Общий финансовый отчёт', '/export/pdf/finance'),
-          dl('Фотоотчёт', '/export/pdf/photos')),
+          dl('Фотоотчёт', '/export/pdf/photos'),
+          dl('Продажи', '/export/pdf/sales', () => whExtra('sales'))),
         h('label', {}, 'Отчёт по выплатам: статус'), h('div', { class: 'row' }, payStatus, dl('Отчёт по выплатам', '/export/pdf/payments', () => ({ status: payStatus.value }))),
         h('p', { class: 'muted' }, 'Фотоотчёт — не более 100 работ за раз; сузьте период или фильтры. Расчётный лист исполнителя формируется из карточки расчёта.')),
-      payslips,
+      h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Склад и продажи'),
+        h('p', { class: 'muted' }, 'Условия для отчёта «Продажи» (PDF, CSV, XLSX) и таблиц «Остатки по складам»; период берётся из фильтров выше. Остатки — это состояние на момент формирования.'),
+        h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Качество'), whGrade), whSeller ? h('div', {}, h('label', {}, 'Менеджер (продажи)'), whSeller) : null,
+          h('div', {}, h('label', {}, 'Продажи'), whStatus), h('div', {}, h('label', {}, 'Склад (остатки)'), whLocation))),
+            payslips,
       h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Таблицы CSV и XLSX'), h('label', {}, 'Набор данных'), dsSel,
         h('div', { class: 'row', style: 'margin-top:.8rem' },
-          dl('Скачать CSV', '/export/csv', () => ({ dataset: dsSel.value })),
-          dl('Скачать XLSX', '/export/xlsx', () => ({ dataset: dsSel.value })))));
+          dl('Скачать CSV', '/export/csv', () => ({ dataset: dsSel.value, ...whExtra(dsSel.value) })),
+          dl('Скачать XLSX', '/export/xlsx', () => ({ dataset: dsSel.value, ...whExtra(dsSel.value) })))));
   }
 
 
   // ------------------------------------------------------------------ пользователи (13.1.11, 12.2) — только администратор
 
-  const ROLE_NAMES = { owner: 'Администратор', master: 'Мастер', director: 'Директор' };
+  const ROLE_NAMES = { owner: 'Администратор', master: 'Мастер', director: 'Директор', manager: 'Менеджер' };
 
   async function users(ctx, root) {
     root.appendChild(h('h1', {}, 'Пользователи'));
@@ -826,11 +878,12 @@
       try {
         const items = await loadTypes(true);
         clear(out).appendChild(h('table', { class: 'resp' },
-          h('thead', {}, h('tr', {}, ['Название', 'Категория', 'Ед.', 'Дверь', 'Повтор на дверь', 'Статус'].map(t => h('th', {}, t)))),
+          h('thead', {}, h('tr', {}, ['Название', 'Категория', 'Ед.', 'Дверь', 'Повтор на дверь', 'Оценка качества', 'Статус'].map(t => h('th', {}, t)))),
           h('tbody', {}, items.map(t => h('tr', { class: manage ? 'click' : '', onclick: manage ? () => typeDialog(t, load) : null },
             h('td', { 'data-l': 'Название' }, t.name), h('td', { 'data-l': 'Категория' }, CATS[t.category] || t.category),
             h('td', { 'data-l': 'Ед.' }, t.unit), h('td', { 'data-l': 'Дверь' }, t.door_required ? 'обязательна' : 'не нужна'),
             h('td', { 'data-l': 'Повтор' }, t.allow_multiple_per_door ? 'разрешён' : 'запрещён'),
+            h('td', { 'data-l': 'Качество' }, t.requires_grade ? 'требуется' : '—'),
             h('td', { 'data-l': 'Статус' }, h('span', { class: 'tag ' + (t.is_active ? '' : 'void') }, t.is_active ? 'активен' : 'отключён')))))));
       } catch (e) { clear(out).appendChild(errBox(e)); }
     }
@@ -847,12 +900,13 @@
       const cat = h('select', {}, Object.entries(CATS).map(([v, l]) => h('option', { value: v, selected: (isNew ? 'other' : t.category) === v }, l)));
       const door = h('input', { type: 'checkbox', checked: isNew ? true : t.door_required });
       const multi = h('input', { type: 'checkbox', checked: isNew ? false : t.allow_multiple_per_door });
+      const needGrade = h('input', { type: 'checkbox', checked: isNew ? false : !!t.requires_grade });
       const msg = h('div');
       const save = h('button', { class: 'btn', type: 'button' }, isNew ? 'Создать' : 'Сохранить');
       save.addEventListener('click', async () => {
         clear(msg); save.disabled = true;
         const v = { name: name.value.trim(), description: descr.value.trim() || null, unit: unit.value.trim(), category: cat.value,
-          door_required: door.checked, allow_multiple_per_door: multi.checked };
+          door_required: door.checked, allow_multiple_per_door: multi.checked, requires_grade: needGrade.checked };
         try {
           if (isNew) await Api.post('/work-types', v);
           else {
@@ -876,6 +930,7 @@
         h('label', {}, 'Категория (для статистики)'), cat,
         h('label', { style: 'display:flex;gap:.6rem;align-items:center;font-weight:400' }, door, 'Требуется привязка к двери'),
         h('label', { style: 'display:flex;gap:.6rem;align-items:center;font-weight:400' }, multi, 'Несколько записей на одну дверь'),
+        h('label', { style: 'display:flex;gap:.6rem;align-items:center;font-weight:400' }, needGrade, 'Требует оценки качества двери (мастер выбирает при регистрации; нужна привязка к двери)'),
         isNew ? null : h('p', { class: 'muted' }, 'Изменения действуют на новые записи. Ранее зарегистрированные работы и суммы не меняются.'),
         msg, h('div', { class: 'row', style: 'margin-top:1rem' }, save, toggle, h('button', { class: 'btn secondary', type: 'button', onclick: close }, 'Закрыть'))];
     });

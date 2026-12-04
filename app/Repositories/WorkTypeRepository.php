@@ -7,7 +7,7 @@ use App\Core\Database;
 
 final class WorkTypeRepository
 {
-    private const UPDATABLE = ['name', 'description', 'unit', 'category', 'door_required', 'allow_multiple_per_door', 'is_active'];
+    private const UPDATABLE = ['name', 'description', 'unit', 'category', 'door_required', 'allow_multiple_per_door', 'requires_grade', 'is_active'];
 
     public function find(int $id, bool $forUpdate = false): ?array
     {
@@ -52,9 +52,9 @@ final class WorkTypeRepository
     {
         $pdo = Database::pdo();
         $pdo->prepare(
-            'INSERT INTO work_types (name, description, unit, category, door_required, allow_multiple_per_door, is_active)
-             VALUES (?, ?, ?, ?, ?, ?, 1)'
-        )->execute([$d['name'], $d['description'], $d['unit'], $d['category'], (int) $d['door_required'], (int) $d['allow_multiple_per_door']]);
+            'INSERT INTO work_types (name, description, unit, category, door_required, allow_multiple_per_door, requires_grade, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
+        )->execute([$d['name'], $d['description'], $d['unit'], $d['category'], (int) $d['door_required'], (int) $d['allow_multiple_per_door'], (int) ($d['requires_grade'] ?? false)]);
         return (int) $pdo->lastInsertId();
     }
 

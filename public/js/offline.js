@@ -141,6 +141,7 @@
     if (f.door_mode === 'new') fd.append('new_door', 'true');
     if (f.door_mode === 'existing' && f.door_number) fd.append('door_number', f.door_number);
     if (f.door_mode === 'follow' && doorNumber) fd.append('door_number', doorNumber);
+    if (f.door_grade) fd.append('door_grade', f.door_grade);
     fd.append('quantity', f.quantity || '1');
     const note = '[Оформлено без связи на устройстве: ' + dt(new Date(d.createdAt).toISOString()) + ']';
     fd.append('comment', (f.comment ? f.comment + '\n' : '') + note);

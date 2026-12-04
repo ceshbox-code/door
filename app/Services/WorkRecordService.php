@@ -38,6 +38,7 @@ final class WorkRecordService
     private PayrollRepository $payroll;
     private FinanceRepository $finance;
     private AdjustmentRepository $adjustments;
+    private DoorGradeService $grades;
 
     public function __construct()
     {
@@ -53,6 +54,7 @@ final class WorkRecordService
         $this->payroll = new PayrollRepository();
         $this->finance = new FinanceRepository();
         $this->adjustments = new AdjustmentRepository();
+        $this->grades = new DoorGradeService();
     }
 
     /**
@@ -89,6 +91,7 @@ final class WorkRecordService
         $hash = IdempotencyService::hash([
             'executor' => $executorId, 'work_type_id' => $d['work_type_id'], 'door_number' => $d['door_number'],
             'new_door' => $d['new_door'], 'quantity' => $d['quantity'], 'comment' => $d['comment'], 'photos' => $shas,
+            ...($d['door_grade'] !== null ? ['door_grade' => $d['door_grade']] : []),
         ]);
         $done = $this->idem->peek($actorId, $idemKey, 'work_record.create', $hash);
         if ($done !== null) {
@@ -120,6 +123,8 @@ final class WorkRecordService
                 if ($executor === null || !(int) $executor['is_active'] || !in_array($executor['role'], ['master', 'owner'], true)) {
                     throw new ApiException('INVALID_EXECUTOR', 'Исполнитель не найден, деактивирован или не может выполнять работы', 422);
                 }
+
+                $grade = $this->grades->resolveForType($type, $d['door_grade']);     // GRADE_REQUIRED / GRADE_NOT_ALLOWED
 
                 // 4. Дверь: существующая по номеру, новая (создаётся автоматически) или не требуется
                 $doorId = null;
@@ -161,7 +166,7 @@ final class WorkRecordService
                         'rate_id' => (int) $rate['id'], 'quantity' => $d['quantity'], 'unit' => $type['unit'],
                         'unit_price' => $rate['unit_price'], 'total_amount' => $total,
                         'allow_unique_per_door' => $unique ? 1 : 0, 'completed_at' => $now,
-                        'created_by' => $actorId, 'comment' => $d['comment'],
+                        'created_by' => $actorId, 'comment' => $d['comment'], 'door_grade' => $grade,
                     ]);
                 } catch (PDOException $e) {
                     if ($e->getCode() === '23000' && $doorId !== null) {
@@ -180,7 +185,7 @@ final class WorkRecordService
                 $this->audit->log($actorId, 'work_record.create', 'work_record', $id, null, [
                     'work_type_id' => (int) $type['id'], 'door_id' => $doorId, 'door_number' => $row['door_number'],
                     'user_id' => $executorId, 'quantity' => $d['quantity'], 'unit' => $type['unit'],
-                    'rate_id' => (int) $rate['id'], 'unit_price' => $rate['unit_price'], 'total_amount' => $total,
+                    'rate_id' => (int) $rate['id'], 'unit_price' => $rate['unit_price'], 'total_amount' => $total, 'door_grade' => $grade,
                     'photos' => array_map(static fn(array $p): array => ['sha256' => $p['sha256'], 'size' => $p['size']], $staged),
                 ], null, $ip);
 
@@ -292,6 +297,7 @@ final class WorkRecordService
             $row = $this->lockForReview($id, 'pending');
             $now = Dates::nowUtc();
             $this->records->markAccepted($id, (int) $actor['id'], $now);
+            $this->grades->applyOnAccept($actor, $row, $now, $ip);      // качество и склад двери (ТЗ 2.2, 23.4)
             $this->records->insertReview($id, 'accepted', (int) $actor['id'], null, null, $now);
             $this->audit->log((int) $actor['id'], 'work_record.accept', 'work_record', $id,
                 ['review_status' => 'pending'], ['review_status' => 'accepted', 'total_amount' => $row['total_amount']], null, $ip);
@@ -364,13 +370,15 @@ final class WorkRecordService
 
                 $quantity = $d['quantity'] ?? (string) $row['quantity'];
                 $comment = $d['has_comment'] ? $d['comment'] : $row['comment'];
-                $changed = $staged !== [] || bccomp($quantity, (string) $row['quantity'], 3) !== 0 || $comment !== $row['comment'];
+                $grade = $this->grades->resolveForUpdate((int) $row['work_type_id'], $row['door_grade'] ?? null, $d['door_grade']);
+                $changed = $staged !== [] || bccomp($quantity, (string) $row['quantity'], 3) !== 0 || $comment !== $row['comment']
+                    || $grade !== ($row['door_grade'] ?? null);
                 if (!$changed) {
                     throw new ApiException('NOTHING_CHANGED', 'Для повторной отправки добавьте фото, измените количество или комментарий', 422);
                 }
                 $total = Money::multiply($quantity, (string) $row['unit_price']);
 
-                $this->records->markResubmitted($id, $quantity, $total, $comment);
+                $this->records->markResubmitted($id, $quantity, $total, $comment, $grade);
                 if ($staged) {
                     $this->photos->attach($id, $staged, $placed);
                 }
@@ -378,7 +386,7 @@ final class WorkRecordService
                 $this->records->insertReview($id, 'resubmitted', (int) $actor['id'], $comment, null, $now);
                 $this->audit->log((int) $actor['id'], 'work_record.resubmit', 'work_record', $id,
                     ['review_status' => 'rejected', 'quantity' => $row['quantity'], 'total_amount' => $row['total_amount']],
-                    ['review_status' => 'pending', 'quantity' => $quantity, 'total_amount' => $total, 'new_photos' => count($staged)], null, $ip);
+                    ['review_status' => 'pending', 'quantity' => $quantity, 'total_amount' => $total, 'door_grade' => $grade, 'new_photos' => count($staged)], null, $ip);
                 return WorkRecord::present($this->records->findDetailed($id))
                     + ['photos' => $this->photos->forRecordId($id), 'reviews' => $this->presentReviews($id)];
             });

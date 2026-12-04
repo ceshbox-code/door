@@ -7,7 +7,7 @@ use App\Helpers\Dates;
 
 final class User
 {
-    public const ROLES = ['owner', 'master', 'director'];
+    public const ROLES = ['owner', 'master', 'director', 'manager'];
 
     /** Представление пользователя для API: без хэша пароля. */
     public static function present(array $row): array

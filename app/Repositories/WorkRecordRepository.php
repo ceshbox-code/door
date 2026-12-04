@@ -10,7 +10,7 @@ final class WorkRecordRepository
     private const SELECT = 'SELECT wr.id, wr.work_type_id, wr.door_id, wr.user_id, wr.rate_id, wr.quantity, wr.unit,
                                    wr.unit_price, wr.total_amount, wr.completed_at, wr.created_at, wr.created_by,
                                    wr.comment, wr.voided_at, wr.voided_by, wr.void_reason,
-                                   wr.review_status, wr.reviewed_by, wr.reviewed_at, wr.reject_reason, wr.can_fix, wr.resubmit_count,
+                                   wr.review_status, wr.reviewed_by, wr.reviewed_at, wr.reject_reason, wr.can_fix, wr.resubmit_count, wr.door_grade,
                                    (SELECT COUNT(*) FROM photos ph WHERE ph.work_record_id = wr.id AND ph.deleted_at IS NULL) AS photos_count,
                                    wt.name AS work_type_name, d.number AS door_number,
                                    u.full_name AS user_name, cb.full_name AS created_by_name, vb.full_name AS voided_by_name, rb.full_name AS reviewed_by_name
@@ -28,12 +28,12 @@ final class WorkRecordRepository
         $pdo->prepare(
             'INSERT INTO work_records
                 (work_type_id, door_id, user_id, rate_id, quantity, unit, unit_price, total_amount,
-                 allow_unique_per_door, completed_at, created_by, comment, review_status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\')'
+                 allow_unique_per_door, completed_at, created_by, comment, review_status, door_grade)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\', ?)'
         )->execute([
             $d['work_type_id'], $d['door_id'], $d['user_id'], $d['rate_id'], $d['quantity'], $d['unit'],
             $d['unit_price'], $d['total_amount'], $d['allow_unique_per_door'], $d['completed_at'],
-            $d['created_by'], $d['comment'],
+            $d['created_by'], $d['comment'], $d['door_grade'] ?? null,
         ]);
         return (int) $pdo->lastInsertId();
     }
@@ -153,12 +153,12 @@ final class WorkRecordRepository
     }
 
     /** Исправленная работа снова ждёт приёмки. Прежняя причина сохраняется в журнале решений. */
-    public function markResubmitted(int $id, string $quantity, string $total, ?string $comment): void
+    public function markResubmitted(int $id, string $quantity, string $total, ?string $comment, ?string $doorGrade): void
     {
         Database::pdo()->prepare(
             "UPDATE work_records SET review_status = 'pending', reviewed_by = NULL, reviewed_at = NULL, reject_reason = NULL, can_fix = NULL,
-                    quantity = ?, total_amount = ?, comment = ?, resubmit_count = resubmit_count + 1 WHERE id = ?"
-        )->execute([$quantity, $total, $comment, $id]);
+                    quantity = ?, total_amount = ?, comment = ?, door_grade = ?, resubmit_count = resubmit_count + 1 WHERE id = ?"
+        )->execute([$quantity, $total, $comment, $doorGrade, $id]);
     }
 
     public function insertReview(int $recordId, string $action, int $actorId, ?string $reason, ?bool $canFix, string $atUtc): void

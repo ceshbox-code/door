@@ -27,6 +27,10 @@ final class Door
             'status'     => $r['status'],
             'created_at' => Dates::toIso($r['created_at']),
             'created_by' => (int) $r['created_by'],
+            'grade'        => $r['grade'] ?? null,
+            'grade_name'   => isset($r['grade']) ? (\App\Helpers\DoorGrade::NAMES[$r['grade']] ?? $r['grade']) : null,
+            'location'     => $r['location'] ?? 'production',
+            'grade_set_at' => Dates::toIso($r['grade_set_at'] ?? null),
         ];
     }
 }

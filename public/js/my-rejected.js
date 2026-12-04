@@ -372,12 +372,28 @@
 
   /* ---------- форма исправления ---------- */
 
+  var typesP = null;
+  function needsGrade(it) {
+    if (!typesP) {
+      typesP = api('GET', '/work-types?per_page=200&is_active=1').then(function (d) { return (d && d.items) || []; }).catch(function () { typesP = null; return []; });
+    }
+    return typesP.then(function (list) {
+      for (var i = 0; i < list.length; i++) { if (list[i].id === (it.work_type && it.work_type.id)) { return !!list[i].requires_grade; } }
+      return false;
+    });
+  }
+  var GRADES = { commercial: 'Товарная', restored: 'Восстановленная', substandard: 'Некондиционная' };
+
   function showForm(it, area, mode) {
     var isEdit = mode === 'edit';
     if (area.__form) { return; }
     var qty = h('input', { type: 'number', inputmode: 'decimal', step: '0.001', min: '0.001', max: '99999.999', value: String(it.quantity).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') });
     var comment = h('textarea', { maxlength: '2000' });
     comment.value = it.comment || '';
+    var gradeSel = h('select', {}, [h('option', { value: '', text: it.door_grade ? 'Оставить: ' + (GRADES[it.door_grade] || it.door_grade) : 'Выберите качество…' }),
+      h('option', { value: 'commercial', text: GRADES.commercial }), h('option', { value: 'restored', text: GRADES.restored }), h('option', { value: 'substandard', text: GRADES.substandard })]);
+    var gradeBox = h('div', { style: 'display:none' }, [h('label', { text: 'Качество двери' }), gradeSel]);
+    needsGrade(it).then(function (need) { if (need) { gradeBox.style.display = ''; } });
     var files = h('input', { type: 'file', accept: 'image/*', multiple: true });
     var previews = h('div', { class: 'dr-ph' });
     var msg = h('div');
@@ -403,7 +419,9 @@
       var q = String(qty.value).trim();
       var changedQty = q !== '' && Number(q) !== Number(it.quantity);
       var changedComment = comment.value.trim() !== String(it.comment || '').trim();
-      if (!list.length && !changedQty && !changedComment) {
+      var changedGrade = gradeSel.value !== '' && gradeSel.value !== it.door_grade;
+      if (gradeBox.style.display !== 'none' && !it.door_grade && !gradeSel.value) { msg.appendChild(h('div', { class: 'dr-err', text: 'Выберите качество двери.' })); return; }
+      if (!list.length && !changedQty && !changedComment && !changedGrade) {
         msg.appendChild(h('div', { class: 'dr-err', text: 'Добавьте новое фото, измените количество или комментарий.' }));
         return;
       }
@@ -415,6 +433,7 @@
         var fd = new global.FormData();
         if (changedQty) { fd.append('quantity', q); }
         if (changedComment) { fd.append('comment', comment.value.trim()); }
+        if (changedGrade) { fd.append('door_grade', gradeSel.value); }
         fs.forEach(function (f) { fd.append('photos[]', f, f.name || 'photo.jpg'); });
         return ensureMe().then(function () { return api('POST', '/work-records/' + it.id + (isEdit ? '/edit' : '/resubmit'), { body: fd }); });
       }).then(function () {
@@ -434,6 +453,7 @@
 
     var form = h('div', { class: 'dr-form' }, [
       h('label', { text: 'Количество' + (it.unit ? ' (' + it.unit + ')' : '') }), qty,
+      gradeBox,
       h('label', { text: 'Комментарий' }), comment,
       h('label', { text: isEdit ? 'Добавить фото' : 'Новые фото исправленной работы' }), files, previews,
       msg, send, cancel

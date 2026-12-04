@@ -56,8 +56,8 @@ tr.click{cursor:pointer}tr.click:hover{background:rgba(127,127,127,.08)}
 .kv{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}.kv dt{color:var(--mute)}.kv dd{margin:0}
 
 /* --- интерфейс по ролям --- */
-body.role-director{--brand:#14606b}body.role-master{--brand:#2d6a3e}
-@media(prefers-color-scheme:dark){body.role-director{--brand:#1d7885}body.role-master{--brand:#3a8550}}
+body.role-director{--brand:#14606b}body.role-master{--brand:#2d6a3e}body.role-manager{--brand:#7a4a14}
+@media(prefers-color-scheme:dark){body.role-director{--brand:#1d7885}body.role-master{--brand:#3a8550}body.role-manager{--brand:#a8691f}}
 .badge{display:inline-block;padding:.05rem .55rem;border-radius:99px;font-size:.75rem;font-weight:600;background:rgba(255,255,255,.2);color:inherit;white-space:nowrap}
 .menu .who .badge{background:var(--brand);color:var(--brand-ink)}
 .menu .grp{padding:.9rem .9rem .2rem;font-size:.72rem;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
@@ -108,3 +108,10 @@ body.role-director{--brand:#14606b}body.role-master{--brand:#2d6a3e}
 .pv-close{right:12px;top:calc(14px + env(safe-area-inset-top));padding:0 16px;font-weight:600}
 .pv-nav{top:50%;transform:translateY(-50%);font-size:2rem;padding:0 14px}
 .pv-prev{left:8px}.pv-next{right:8px}
+
+/* ТЗ 2.2: склад, цены, продажи */
+.tag.g-commercial{background:var(--ok-bg);color:var(--ok)}.tag.g-restored{background:#e6f0fb;color:#1f5f9f}.tag.g-substandard{background:#fff4dc;color:var(--warn)}
+@media(prefers-color-scheme:dark){.tag.g-restored{background:#16283a;color:var(--accent)}.tag.g-substandard{background:#3a2d10}}
+.count-badge{display:inline-block;min-width:1.4rem;margin-left:.5rem;padding:0 .4rem;border-radius:99px;background:var(--bad);color:#fff;font-size:.75rem;font-weight:700;text-align:center;line-height:1.4rem;vertical-align:middle}
+.menu a.active .count-badge{background:#fff;color:var(--brand)}
+ul.plain{list-style:none;padding:0;margin:0}ul.plain li{padding:.45rem 0;border-bottom:1px solid var(--line)}

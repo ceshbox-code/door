@@ -19,6 +19,7 @@ final class WorkType
             'category'                => $r['category'] ?? 'other',
             'door_required'           => (bool) (int) $r['door_required'],
             'allow_multiple_per_door' => (bool) (int) $r['allow_multiple_per_door'],
+            'requires_grade'          => (bool) (int) ($r['requires_grade'] ?? 0),
             'is_active'               => (bool) (int) $r['is_active'],
             'created_at'              => Dates::toIso($r['created_at']),
             'updated_at'              => Dates::toIso($r['updated_at']),

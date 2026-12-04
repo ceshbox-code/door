@@ -39,6 +39,16 @@ final class ExportController extends BaseController
         return $this->pdf($r, 'production', $d, ReportHtml::production($d), 'P', ['filters' => ReportFilters::describe($f)]);
     }
 
+    /** PDF «Продажи» (ТЗ 2.2, 23.12): период, качество, менеджер, статус. */
+    public function sales(Request $r): Response
+    {
+        $f = ReportFilters::fromQuery($r->query);
+        $x = \App\Services\SalesReportService::filters($r->query);
+        $d = (new \App\Services\SalesReportService())->sales($f, $x);
+        return $this->pdf($r, 'sales', $d, \App\Services\SalesReportHtml::sales($d), 'L',
+            ['filters' => ReportFilters::describe($f), 'grade' => $x['grade'], 'seller_id' => $x['seller_id'], 'status' => $x['status']]);
+    }
+
     public function payments(Request $r): Response
     {
         $f = ReportFilters::fromQuery($r->query);
@@ -92,6 +102,9 @@ final class ExportController extends BaseController
     {
         $name = isset($r->query['dataset']) && is_string($r->query['dataset']) && $r->query['dataset'] !== '' ? $r->query['dataset'] : 'works';
         $f = ReportFilters::fromQuery($r->query);
+        if (\App\Services\SalesReportService::isDataset($name)) {         // ТЗ 2.2, 23.12: продажи и остатки по складам
+            return [$name, $f, (new \App\Services\SalesReportService())->dataset($name, $f, \App\Services\SalesReportService::filters($r->query))];
+        }
         return [$name, $f, $this->export->dataset($name, $f, $r->query)];
     }
 

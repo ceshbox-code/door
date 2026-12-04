@@ -37,7 +37,7 @@ final class UserValidator
     private static function checkRole(?string $v, array &$errors): void
     {
         if ($v === null || !in_array($v, User::ROLES, true)) {
-            $errors['role'] = 'Роль: owner, master или director';
+            $errors['role'] = 'Роль: owner, master, director или manager';
         }
     }
 

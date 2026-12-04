@@ -66,7 +66,7 @@ table.rec td.ph { text-align: center; }
      * @param array<int,array{t:string,num?:bool,w?:string}> $cols
      * @param array<int,array<int,mixed>> $rows ячейка — строка (экранируется) или ['html' => ...]
      */
-    private static function table(array $cols, array $rows, ?array $total = null, string $empty = 'Нет данных за выбранный период'): string
+    public static function table(array $cols, array $rows, ?array $total = null, string $empty = 'Нет данных за выбранный период'): string
     {
         $h = '<table class="data"><thead><tr>';
         foreach ($cols as $c) {
@@ -95,7 +95,7 @@ table.rec td.ph { text-align: center; }
     }
 
     /** @param array<int,array{0:string,1:string}> $items [подпись, значение] */
-    private static function kpi(array $items): string
+    public static function kpi(array $items): string
     {
         $h = '<table class="kpi"><tr>';
         foreach ($items as [$label, $value]) {

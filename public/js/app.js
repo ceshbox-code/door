@@ -6,12 +6,12 @@
   const ctx = { user: null, permissions: [], role: null };
 
   // Разделы, меню и права по ролям описаны в roles.js (проверяется tests/js/roles.test.js).
-  const ICONS = { home: '🏠', register: '➕', works: '📋', finance: '💰', doors: '🚪' };
+  const ICONS = { home: '🏠', register: '➕', works: '📋', finance: '💰', doors: '🚪', stock: '📦', sales: '💳' };
 
   Api.state.onUnauth = () => { if (ctx.user) { ctx.user = null; showLogin('Сессия завершена. Войдите снова.'); } };
 
   function showLogin(notice) {
-    document.body.classList.remove('authed', 'role-owner', 'role-master', 'role-director', 'has-bottomnav');
+    document.body.classList.remove('authed', 'role-owner', 'role-master', 'role-director', 'role-manager', 'has-bottomnav');
     clear(root); netbar = null;
     const user = h('input', { type: 'text', id: 'u', autocomplete: 'username', autocapitalize: 'none', required: true });
     const pass = h('input', { type: 'password', id: 'p', autocomplete: 'current-password', required: true });
@@ -73,7 +73,7 @@
     Offline.setUser(ctx.user.id);
     if (!ctx.offline) Offline.saveIdentity(session);        // профиль и права (без CSRF-токена) — для запуска без интернета
     document.body.classList.add('authed');
-    document.body.classList.remove('role-owner', 'role-master', 'role-director', 'has-bottomnav');
+    document.body.classList.remove('role-owner', 'role-master', 'role-director', 'role-manager', 'has-bottomnav');
     document.body.classList.add('role-' + ctx.role);
     if (!location.hash || location.hash === '#/') location.hash = '#/home';
     shell(); route(); updateNetbar();
@@ -117,7 +117,7 @@
       const changed = s.user.role !== ctx.role || JSON.stringify(s.permissions) !== JSON.stringify(ctx.permissions);
       ctx.user = s.user; ctx.permissions = s.permissions; ctx.role = s.user.role; ctx.offline = false;
       Offline.saveIdentity(s);
-      if (changed) { document.body.classList.remove('role-owner', 'role-master', 'role-director', 'has-bottomnav'); document.body.classList.add('role-' + ctx.role); shell(); }
+      if (changed) { document.body.classList.remove('role-owner', 'role-master', 'role-director', 'role-manager', 'has-bottomnav'); document.body.classList.add('role-' + ctx.role); shell(); }
       updateNetbar();
       const r = await Offline.sync(ctx).catch(() => ({ sent: 0 }));
       if (r.sent) flash('Связь восстановлена. Отправлено на сервер работ: ' + r.sent);

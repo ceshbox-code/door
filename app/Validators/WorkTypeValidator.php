@@ -57,6 +57,14 @@ final class WorkTypeValidator
         return $v;
     }
 
+    /** Качество относится к двери, поэтому признак «требует оценки» допустим только для видов работ с обязательной дверью. */
+    public static function assertGradeNeedsDoor(bool $requiresGrade, bool $doorRequired): void
+    {
+        if ($requiresGrade && !$doorRequired) {
+            Validation::fail(['requires_grade' => 'Оценка качества возможна только для видов работ с обязательной привязкой к двери']);
+        }
+    }
+
     public static function create(array $in): array
     {
         $e = [];
@@ -67,6 +75,7 @@ final class WorkTypeValidator
             'category'                => array_key_exists('category', $in) ? self::category($in, $e) : 'other',
             'door_required'           => array_key_exists('door_required', $in) ? self::flag($in, 'door_required', $e) : true,
             'allow_multiple_per_door' => array_key_exists('allow_multiple_per_door', $in) ? self::flag($in, 'allow_multiple_per_door', $e) : false,
+            'requires_grade'          => array_key_exists('requires_grade', $in) ? self::flag($in, 'requires_grade', $e) : false,
         ];
         if ($e) {
             Validation::fail($e);
@@ -93,7 +102,7 @@ final class WorkTypeValidator
         if (array_key_exists('category', $in)) {
             $out['category'] = self::category($in, $e);
         }
-        foreach (['door_required', 'allow_multiple_per_door'] as $k) {
+        foreach (['door_required', 'allow_multiple_per_door', 'requires_grade'] as $k) {
             if (array_key_exists($k, $in)) {
                 $out[$k] = self::flag($in, $k, $e);
             }

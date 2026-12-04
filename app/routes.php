@@ -33,6 +33,7 @@ return static function (Router $router): void {
     $exp = new ExportController();
     $audit = new AuditController();
     $webauthn = new WebAuthnController();
+
     $view = ['finance.view_all', 'finance.view_own'];     // исполнитель видит только своё — проверка в сервисах
 
     // Проверка работоспособности (без входа; без внутренних подробностей)
@@ -51,9 +52,11 @@ return static function (Router $router): void {
     $router->post('/api/v1/auth/login',  [$auth, 'login']);
     $router->post('/api/v1/auth/logout', Guard::auth([$auth, 'logout']));
     $router->get('/api/v1/auth/me',      Guard::auth([$auth, 'me']));
+
     // Страница входа: настройки капчи/биометрии и сама капча (публично, с ограничением частоты)
     $router->get('/api/v1/auth/config',  [$auth, 'config']);
     $router->get('/api/v1/auth/captcha', [$auth, 'captcha']);
+
     // Вход по биометрии (WebAuthn): без пароля; управление ключами — только вошедшему пользователю и только своими
     $router->post('/api/v1/auth/webauthn/login/options',    [$webauthn, 'loginOptions']);
     $router->post('/api/v1/auth/webauthn/login/verify',     [$webauthn, 'loginVerify']);
@@ -76,6 +79,22 @@ return static function (Router $router): void {
     $router->get('/api/v1/doors/number/{number}',     Guard::auth([$doors, 'byNumber'], 'doors.lookup'));
     $router->get('/api/v1/doors/{id}',                Guard::auth([$doors, 'show'],     'doors.view'));
     $router->get('/api/v1/doors/{id}/history',        Guard::auth([$doors, 'history'],  'doors.view'));
+    $router->post('/api/v1/doors/{id}/grade',         Guard::auth([new \App\Controllers\DoorGradeController(), 'set'], 'doors.grade'));
+
+    // ТЗ 2.2: склад, цены и продажи (23.10). Менеджер получает только stock.view / prices.propose / sales.*
+    $stock = new \App\Controllers\StockController();
+    $prices = new \App\Controllers\PriceController();
+    $sales = new \App\Controllers\SaleController();
+    $router->get('/api/v1/stock',                     Guard::auth([$stock, 'index'],  'stock.view'));
+    $router->get('/api/v1/stock/doors/{id}',          Guard::auth([$stock, 'show'],   'stock.view'));
+    $router->get('/api/v1/prices',                    Guard::auth([$prices, 'index'], 'stock.view'));
+    $router->get('/api/v1/prices/pending-count',      Guard::auth([$prices, 'pendingCount'], 'prices.approve'));
+    $router->post('/api/v1/prices',                   Guard::auth([$prices, 'store'], 'prices.propose'));
+    $router->post('/api/v1/prices/{id}/approve',      Guard::auth([$prices, 'approve'], 'prices.approve'));
+    $router->post('/api/v1/prices/{id}/reject',       Guard::auth([$prices, 'reject'],  'prices.approve'));
+    $router->get('/api/v1/sales',                     Guard::auth([$sales, 'index'],  ['sales.view_all', 'sales.create']));
+    $router->post('/api/v1/sales',                    Guard::auth([$sales, 'store'],  'sales.create'));
+    $router->post('/api/v1/sales/{id}/void',          Guard::auth([$sales, 'void'],   'sales.void'));
 
     // 12.4 Виды работ
     $router->get('/api/v1/work-types',                Guard::auth([$types, 'index'],      'work_types.view'));
@@ -99,17 +118,17 @@ return static function (Router $router): void {
     $router->get('/api/v1/work-records/pending-count', Guard::auth([new \App\Controllers\ReviewCountController(), 'pendingCount'], 'work.review'));  // счётчик приёмки (только director)
     $router->get('/api/v1/work-records/{id}',         Guard::auth([$works, 'show'],   ['work.view_own', 'work.view_all']));
     $router->post('/api/v1/work-records/{id}/void',   Guard::auth([$works, 'void'],   'work.void'));
+
     // Приёмка директором (ТЗ 2.1); исправление отклонённой работы — владелец (проверка в сервисе)
     $router->post('/api/v1/work-records/{id}/accept', Guard::auth([$works, 'accept'], 'work.review'));
     $router->post('/api/v1/work-records/{id}/reject', Guard::auth([$works, 'reject'], 'work.review'));
     $router->post('/api/v1/work-records/{id}/resubmit', Guard::auth([$works, 'resubmit'], 'work.register'));
     $router->post('/api/v1/work-records/{id}/edit', Guard::auth([new \App\Controllers\WorkRecordEditController(), 'edit'], 'work.register'));  // изменение своей работы до приёмки
-
     $router->get('/api/v1/work-records/{id}/photos',  Guard::auth([$photos, 'forRecord'], ['photos.view', 'work.view_own']));
 
     // 12.7 Фотографии (файлы выдаются только через PHP после проверки прав; storage/ вне публичного каталога)
     $router->post('/api/v1/photos',                   Guard::auth([$photos, 'store'],   'work.register'));
-    $router->get('/api/v1/photos/{id}',               Guard::auth([$photos, 'show'],    ['photos.view', 'work.view_own']));
+    $router->get('/api/v1/photos/{id}',               Guard::auth([$photos, 'show'],    ['photos.view', 'work.view_own', 'stock.view']));
     $router->delete('/api/v1/photos/{id}',            Guard::auth([$photos, 'destroy'], 'photos.delete'));
 
     // 12.8 Финансовый учёт (изменения — только администратор; директор — просмотр; исполнитель — своё)
@@ -137,6 +156,7 @@ return static function (Router $router): void {
     // 12.9 Статистика — администратор и директор
     $router->get('/api/v1/stats/summary',     Guard::auth([$stat, 'summary'],   'stats.view'));
     $router->get('/api/v1/stats/daily',       Guard::auth([$stat, 'daily'],     'stats.view'));
+
     // Журнал действий (ТЗ 11.11) — только администратор, только чтение
     $router->get('/api/v1/audit-log', Guard::auth([$audit, 'index'], 'audit.view'));
 
@@ -149,6 +169,9 @@ return static function (Router $router): void {
     $router->get('/api/v1/export/pdf/payments',     Guard::auth([$exp, 'payments'],   'reports.export'));
     $router->get('/api/v1/export/pdf/finance',      Guard::auth([$exp, 'finance'],    'reports.export'));
     $router->get('/api/v1/export/pdf/photos',       Guard::auth([$exp, 'photos'],     'reports.export'));
+    $router->get('/api/v1/export/pdf/sales',       Guard::auth([$exp, 'sales'],      'reports.export'));
+    $router->get('/api/v1/stats/warehouse',        Guard::auth([new \App\Controllers\WarehouseStatsController(), 'summary'],  'sales.view_all'));
+    $router->get('/api/v1/sales/managers',         Guard::auth([new \App\Controllers\WarehouseStatsController(), 'managers'], 'sales.view_all'));
     $router->get('/api/v1/export/pdf/payroll/{id}', Guard::auth([$exp, 'payslip'],    ['reports.export', 'finance.view_own']));
     $router->get('/api/v1/export/csv',              Guard::auth([$exp, 'csv'],        'reports.export'));
     $router->get('/api/v1/export/xlsx',             Guard::auth([$exp, 'xlsx'],       'reports.export'));

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Validators;
 
+use App\Helpers\DoorGrade;
 use App\Helpers\Input;
 use App\Helpers\Money;
 use App\Models\Door;
@@ -57,6 +58,8 @@ final class WorkRecordValidator
             }
         }
 
+        $grade = self::grade($in, $e);
+
         $userId = null;
         if (isset($in['user_id'])) {
             $userId = Input::id($in['user_id']);
@@ -70,8 +73,21 @@ final class WorkRecordValidator
         }
         return [
             'work_type_id' => $typeId, 'door_number' => $doorNumber, 'new_door' => $newDoor,
-            'quantity' => $quantity, 'comment' => $comment, 'user_id' => $userId,
+            'quantity' => $quantity, 'comment' => $comment, 'user_id' => $userId, 'door_grade' => $grade,
         ];
+    }
+
+    /** Качество двери из запроса: допустимая градация или null, если поле не передано или пустое. */
+    private static function grade(array $in, array &$e): ?string
+    {
+        if (!array_key_exists('door_grade', $in) || $in['door_grade'] === null || $in['door_grade'] === '') {
+            return null;
+        }
+        $g = DoorGrade::normalize($in['door_grade']);
+        if ($g === null) {
+            $e['door_grade'] = 'Качество: commercial (товарная), restored (восстановленная) или substandard (некондиционная)';
+        }
+        return $g;
     }
 
     public static function reason(array $in): string
@@ -113,6 +129,7 @@ final class WorkRecordValidator
             }
         }
         $comment = null;
+        $grade = self::grade($in, $e);
         $hasComment = array_key_exists('comment', $in);
         if ($hasComment) {
             $c = Input::str($in['comment']);
@@ -125,6 +142,6 @@ final class WorkRecordValidator
         if ($e) {
             Validation::fail($e);
         }
-        return ['quantity' => $quantity, 'comment' => $comment, 'has_comment' => $hasComment];
+        return ['quantity' => $quantity, 'comment' => $comment, 'has_comment' => $hasComment, 'door_grade' => $grade];
     }
 }

@@ -29,7 +29,7 @@ final class UserService
         $filters = [];
         if (isset($query['role']) && $query['role'] !== '') {
             if (!in_array($query['role'], User::ROLES, true)) {
-                throw new ApiException('VALIDATION_ERROR', 'Неизвестная роль', 422, ['role' => 'owner, master или director']);
+                throw new ApiException('VALIDATION_ERROR', 'Неизвестная роль', 422, ['role' => 'owner, master, director или manager']);
             }
             $filters['role'] = $query['role'];
         }
