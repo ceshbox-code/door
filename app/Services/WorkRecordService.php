@@ -88,11 +88,14 @@ final class WorkRecordService
         $prepared = $this->storage->prepare($uploads);
         $shas = array_column($prepared, 'sha256');
         sort($shas);
-        $hash = IdempotencyService::hash([
+        $hashInput = [
             'executor' => $executorId, 'work_type_id' => $d['work_type_id'], 'door_number' => $d['door_number'],
             'new_door' => $d['new_door'], 'quantity' => $d['quantity'], 'comment' => $d['comment'], 'photos' => $shas,
-            ...($d['door_grade'] !== null ? ['door_grade' => $d['door_grade']] : []),
-        ]);
+        ];
+        if ($d['door_grade'] !== null) {
+            $hashInput['door_grade'] = $d['door_grade'];     // ключ только если передан (так хеш прежних запросов не меняется); без «...» — PHP 8.0
+        }
+        $hash = IdempotencyService::hash($hashInput);
         $done = $this->idem->peek($actorId, $idemKey, 'work_record.create', $hash);
         if ($done !== null) {
             return ['status' => (int) $done['status'], 'data' => $done['data'], 'replayed' => true];
