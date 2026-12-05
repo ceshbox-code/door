@@ -115,3 +115,7 @@ body.role-director{--brand:#14606b}body.role-master{--brand:#2d6a3e}body.role-ma
 .count-badge{display:inline-block;min-width:1.4rem;margin-left:.5rem;padding:0 .4rem;border-radius:99px;background:var(--bad);color:#fff;font-size:.75rem;font-weight:700;text-align:center;line-height:1.4rem;vertical-align:middle}
 .menu a.active .count-badge{background:#fff;color:var(--brand)}
 ul.plain{list-style:none;padding:0;margin:0}ul.plain li{padding:.45rem 0;border-bottom:1px solid var(--line)}
+
+/* Кнопка «Не принято работ» (my-rejected.js) не должна закрывать последние элементы страницы и нижнюю навигацию */
+body.has-dr-btn main{padding-bottom:6rem}
+@media(max-width:959px){body.has-bottomnav .dr-btn{bottom:calc(58px + 12px + env(safe-area-inset-bottom,0px))}body.has-bottomnav.has-dr-btn main{padding-bottom:10rem}}

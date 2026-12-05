@@ -190,6 +190,83 @@
   }
 
   let token = 0;
+  /* ---- Самовосстановление при смеси версий файлов (старый index.html или кэш телефона + новые скрипты) ---- */
+  const SHELL_V = (() => { try { const m = /[?&]v=(\d+)/.exec((document.currentScript || {}).src || ''); return m ? m[1] : ''; } catch (e) { return ''; } })();
+  const LAZY_VIEWS = { stock: ['stock-logic.js', 'stock.js'], sales: ['stock-logic.js', 'stock.js'], prices: ['stock-logic.js', 'stock.js'] };
+  function injectScript(src, text) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      if (text !== undefined) { s.text = text; document.head.appendChild(s); resolve(); return; }      // исполняется сразу
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('не загрузился файл'));
+      document.head.appendChild(s);
+    });
+  }
+  function fetchTimeout(url, ms) {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = setTimeout(() => { if (ctl) ctl.abort(); }, ms);
+    return fetch(url, { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined }).finally(() => clearTimeout(t));
+  }
+  /** Загрузка модуля тремя способами: обычным скриптом; скриптом с обходом кэша; текстом через fetch (если запрос скрипта по этому адресу не проходит). */
+  async function loadScript(name) {
+    const base = '/js/' + name + '?v=' + (SHELL_V || '0');
+    try { await injectScript(base); return; } catch (e) { /* пробуем дальше */ }
+    const bust = base + '&r=' + Date.now();
+    try { await injectScript(bust); return; } catch (e) { /* пробуем дальше */ }
+    let res;
+    try { res = await fetchTimeout(bust + '&t=1', 15000); } catch (e) { throw new Error(name + ': ' + (e && e.name ? e.name : 'ошибка') + ': ' + (e && e.message ? e.message : '')); }
+    if (!res.ok) { throw new Error(name + ': HTTP ' + res.status); }
+    const text = await res.text();
+    if (text.length < 200) { throw new Error(name + ': пустой ответ (' + text.length + ' байт)'); }
+    await injectScript(null, text);
+  }
+  /** Короткая диагностика одного файла для карточки: статус, размер, тип — или причина сбоя запроса. */
+  async function probe(name) {
+    try {
+      const res = await fetchTimeout('/js/' + name + '?v=' + (SHELL_V || '0') + '&probe=' + Date.now(), 10000);
+      const text = await res.text();
+      return name + ': HTTP ' + res.status + ', ' + text.length + ' байт, ' + (res.headers.get('Content-Type') || 'тип не указан');
+    } catch (e) { return name + ': запрос не прошёл (' + (e && e.name ? e.name : 'ошибка') + ': ' + (e && e.message ? e.message : '') + ')'; }
+  }
+  async function swInfo() {
+    let sw = 'service worker: нет', keys = '';
+    try { sw = 'service worker: ' + (navigator.serviceWorker && navigator.serviceWorker.controller ? 'активен' : 'не управляет страницей'); } catch (e) { /* ignore */ }
+    try { keys = ' · кэш: ' + ((await caches.keys()).join(', ') || 'пуст'); } catch (e) { /* ignore */ }
+    return sw + keys;
+  }
+  /** Снимает service worker, очищает кэш приложения и перезагружает страницу (данные и вход на сервере не затрагиваются). */
+  async function hardRefresh() {
+    try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } catch (e) { /* ignore */ }
+    try { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } catch (e) { /* ignore */ }
+    location.reload();
+  }
+  /** true — экран найден (возможно, после докачки модуля); false — на странице показана карточка с кнопкой обновления. */
+  async function recoverView(view, holder) {
+    let detail = '';
+    for (const f of LAZY_VIEWS[view] || []) {
+      if (f === 'stock-logic.js' && window.StockLogic) continue;
+      try { await loadScript(f); } catch (e) { detail = e.message; break; }
+    }
+    if (typeof Views[view] === 'function') return true;
+    let last = 0;
+    try { last = Number(sessionStorage.getItem('door-selfheal') || 0); } catch (e) { /* ignore */ }
+    if (!last || Date.now() - last > 10 * 60 * 1000) {                 // автоматическая попытка не чаще раза в 10 минут
+      try { sessionStorage.setItem('door-selfheal', String(Date.now())); } catch (e) { /* ignore */ }
+      holder.appendChild(h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Обновляем приложение…')));
+      await hardRefresh();
+      await new Promise(() => { /* страница перезагружается */ });
+    }
+    const diag = [];
+    for (const f of (LAZY_VIEWS[view] || []).concat(['views.js'])) { diag.push(await probe(f)); }
+    diag.push(await swInfo());
+    holder.appendChild(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Нужно обновить приложение'),
+      h('p', {}, 'Приложение обновилось, а телефон показывает часть старых файлов. Нажмите кнопку: файлы будут загружены заново, вход сохранится.'),
+      h('button', { class: 'btn big', type: 'button', onclick: hardRefresh }, 'Обновить приложение'),
+      h('p', { class: 'muted', style: 'font-size:.8rem;white-space:pre-line' }, 'Экран: ' + view + (SHELL_V ? ' · версия ' + SHELL_V : '') + (detail ? '\n' + detail : '') + '\n' + diag.join('\n'))));
+    return false;
+  }
+
   async function route() {
     if (!ctx.user) return;
     let [, path, param] = /^#\/([\w-]+)(?:\/(.+))?$/.exec(location.hash) || [];
@@ -215,7 +292,7 @@
           h('button', { class: 'btn', type: 'button', onclick: async () => { await Offline.Net.probe(); route(); } }, 'Проверить связь')));
         return;
       }
-      if (typeof Views[view] !== 'function') throw new Error('Приложение обновилось, но браузер показывает старую версию. Обновите страницу: Ctrl+F5 (на телефоне — закройте и откройте приложение заново).');
+      if (typeof Views[view] !== 'function' && !(await recoverView(view, holder))) return;
       await Views[view](ctx, holder, param);
     } catch (e) {
       if (mine === token) holder.appendChild(errBox(e));

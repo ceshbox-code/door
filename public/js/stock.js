@@ -380,6 +380,8 @@
   // ------------------------------------------------------------------ значок «цены на утверждении» у пункта меню директора
 
   let badgeBusy = false, lastCount = 0, badgeTimer = null, stopped = false;
+  /** Число для значка на иконке приложения (app-badge.js суммирует его с числом работ на приёмке). */
+  const emitCount = (count, active) => { try { w.dispatchEvent(new CustomEvent('door-badge-count', { detail: { key: 'prices', count, active } })); } catch (e) { /* ignore */ } };
   const badgeLink = () => document.querySelector('a[data-p="prices"]');
   function paintBadge() {
     const a = badgeLink();
@@ -395,14 +397,19 @@
     badgeBusy = true;
     try {
       const res = await fetch('/api/v1/prices/pending-count', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'X-Door-Poll': '1' } });
-      if (res.status === 403) { stopped = true; return; }                  // у пользователя нет права — опрос не нужен
-      if (res.ok) { const j = await res.json(); if (j && j.success && typeof j.data.count === 'number') { lastCount = j.data.count; paintBadge(); } }
+      if (res.status === 403) { stopped = true; lastCount = 0; emitCount(0, false); return; }        // у пользователя нет права — опрос не нужен
+      if (res.status === 401) { lastCount = 0; paintBadge(); emitCount(0, false); return; }
+      if (res.ok) { const j = await res.json(); if (j && j.success && typeof j.data.count === 'number') { lastCount = j.data.count; paintBadge(); emitCount(lastCount, true); } }
     } catch (e) { /* связи нет: остаётся последнее число */ } finally { badgeBusy = false; }
   }
   let obsTimer = null;
   new MutationObserver(() => {
     if (obsTimer) return;
-    obsTimer = setTimeout(() => { obsTimer = null; if (badgeLink()) { paintBadge(); if (!badgeTimer) { badgeTimer = setInterval(refreshBadge, 30000); refreshBadge(); } } }, 100);
+    obsTimer = setTimeout(() => {
+      obsTimer = null;
+      if (badgeLink()) { paintBadge(); if (!badgeTimer) { badgeTimer = setInterval(refreshBadge, 30000); refreshBadge(); } }
+      else if (lastCount !== 0) { lastCount = 0; stopped = false; emitCount(0, false); }      // вышли из системы: пункт меню исчез, число на иконке сбрасывается
+    }, 100);
   }).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBadge(); });
   window.addEventListener('online', refreshBadge);

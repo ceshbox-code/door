@@ -168,12 +168,22 @@
 
   /* ---------- кнопка ---------- */
 
-  function renderButton() {
+  /* Кнопка стоит над нижней навигацией (телефон мастера), а не поверх неё: отступ берётся по фактической высоте панели. */
+  function placeButton() {
+    if (!S.btn) { return; }
+    var nav = doc.querySelector('.bottomnav'), pad = 0;
+    if (nav && global.getComputedStyle(nav).display !== 'none') { var r = nav.getBoundingClientRect(); if (r.height > 0) { pad = Math.ceil(r.height); } }
+    S.btn.style.bottom = pad ? (pad + 12) + 'px' : '';
+  }
+  global.addEventListener('resize', placeButton);
+
+    function renderButton() {
     var rej = S.counts.rejected, pen = S.counts.pending;
     var show = !!S.me && (rej > 0 || pen > 0) && !S.panelOpen;
     if (!show) {
       if (S.btn && S.btn.parentNode) { S.btn.parentNode.removeChild(S.btn); }
       S.btn = null;
+      doc.body.classList.remove('has-dr-btn');
       return;
     }
     ensureStyle();
@@ -181,11 +191,13 @@
     if (!S.btn) {
       S.btn = h('button', { type: 'button', 'data-door-rejected-btn': '1', onclick: openPanel });
       doc.body.appendChild(S.btn);
+      doc.body.classList.add('has-dr-btn');       // страница получает нижний отступ, чтобы кнопка не закрывала последние элементы
     }
     var cls = 'dr-btn' + (rej > 0 ? '' : ' info');
     if (S.btn.className !== cls) { S.btn.className = cls; }
     if (S.btn.textContent !== label) { S.btn.textContent = label; }
     S.btn.setAttribute('aria-label', label + (rej > 0 && S.fixable ? ', можно исправить: ' + S.fixable : ''));
+    placeButton();
   }
 
   /* ---------- опрос счётчиков ---------- */

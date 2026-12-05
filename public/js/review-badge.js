@@ -34,7 +34,12 @@
     itemSeen: false     // пункт меню «Приёмка работ» сейчас присутствует на странице
   };
 
-  /* ---------- чистые функции (проверяются тестом) ---------- */
+  /* Число работ на приёмке сообщается app-badge.js (значок на иконке приложения). */
+  function emit(count, active) {
+    try { global.dispatchEvent(new global.CustomEvent('door-badge-count', { detail: { key: 'review', count: count, active: active } })); } catch (e) { /* ignore */ }
+  }
+
+    /* ---------- чистые функции (проверяются тестом) ---------- */
 
   function formatCount(n) {
     if (typeof n !== 'number' || !isFinite(n) || n <= 0) { return ''; }
@@ -145,14 +150,15 @@
     if (ctrl) { opts.signal = ctrl.signal; }
 
     return global.fetch(ENDPOINT, opts).then(function (res) {
-      if (res.status === 401) { state.pausedAuth = true; throw new Error('auth'); }
-      if (res.status === 403) { state.stopped = true; state.count = null; render(); throw new Error('forbidden'); }
+      if (res.status === 401) { state.pausedAuth = true; emit(0, false); throw new Error('auth'); }
+      if (res.status === 403) { state.stopped = true; state.count = null; render(); emit(0, false); throw new Error('forbidden'); }
       if (!res.ok) { throw new Error('http ' + res.status); }
       return res.json();
     }).then(function (json) {
       if (json && json.success && json.data && typeof json.data.count === 'number') {
         state.count = json.data.count;
         state.delay = INTERVAL_MS;
+        emit(state.count, true);
         render();
       } else {
         throw new Error('bad payload');
@@ -226,7 +232,7 @@
     obsTimer = global.setTimeout(function () {
       obsTimer = null;
       var item = findMenuItem();
-      if (!item) { state.itemSeen = false; return; }
+      if (!item) { if (state.itemSeen) { state.count = null; emit(0, false); } state.itemSeen = false; return; }
       if (!state.itemSeen) {
         // пункт появился (первая загрузка или вход другого пользователя): начинаем с чистого состояния
         state.itemSeen = true;
