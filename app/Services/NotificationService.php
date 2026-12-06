@@ -164,16 +164,24 @@ final class NotificationService
         }
     }
 
-    /** @param int[] $ids */
-    public function deliverPush(array $ids): void
+    /**
+     * Отправляет push по созданным уведомлениям. Возвращает сводку (нужна администратору для тестового уведомления):
+     * available — push работает на сервере, subscriptions — сколько устройств адресатов, results — результат по каждому.
+     *
+     * @param int[] $ids
+     * @return array{available:bool,subscriptions:int,results:array<int,array{device:string,status:int,ok:bool,note:string}>}
+     */
+    public function deliverPush(array $ids): array
     {
+        $empty = ['available' => false, 'subscriptions' => 0, 'results' => []];
         $rows = $this->repo->unpushedByIds($ids);
         if (!$rows) {
-            return;
+            return $empty;
         }
         $subsRepo = new PushSubscriptionRepository();
         $push = new WebPushService($subsRepo);
         $jobs = [];
+        $devices = [];
         foreach ($rows as $r) {
             $unread = $this->repo->unreadCount((int) $r['user_id']);
             $payload = (string) json_encode([
@@ -182,11 +190,81 @@ final class NotificationService
             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             foreach ($subsRepo->forUser((int) $r['user_id']) as $sub) {
                 $jobs[] = ['sub' => $sub, 'payload' => $payload];
+                $devices[] = self::deviceLabel((string) ($sub['user_agent'] ?? ''));
             }
         }
         $this->repo->markPushed(array_map(static fn(array $r): int => (int) $r['id'], $rows), Dates::nowUtc());   // уведомление обработано, повторно не отправляется
-        if ($jobs) {
-            $push->sendBatch($jobs);
+        $available = false;
+        try {
+            $available = $push->isAvailable() && $push->vapid() !== null;
+        } catch (Throwable $e) {
+            Logger::error('push: ключи VAPID недоступны: ' . $e->getMessage());
         }
+        if (!$jobs || !$available) {
+            return ['available' => $available, 'subscriptions' => count($jobs), 'results' => []];
+        }
+        $statuses = $push->sendBatch($jobs);
+        $results = [];
+        foreach ($jobs as $i => $_) {
+            $code = (int) ($statuses[$i] ?? -1);
+            $results[] = ['device' => $devices[$i], 'status' => $code, 'ok' => $code >= 200 && $code < 300, 'note' => self::statusNote($code)];
+        }
+        return ['available' => true, 'subscriptions' => count($jobs), 'results' => $results];
+    }
+
+    /** Тестовое уведомление администратору (ТЗ: настройки): создаётся ему самому, push уходит сразу, результат возвращается. */
+    public function sendTest(array $actor): array
+    {
+        $id = $this->repo->insert((int) $actor['id'], 'test', 'Тестовое уведомление', 'Если вы видите это сообщение, уведомления работают на этом устройстве.',
+            '#/notifications', 'notification', null, Dates::nowUtc());
+        return ['notification_id' => $id, 'push' => $this->deliverPush([$id])];
+    }
+
+    /** Короткое название устройства по строке User-Agent (для списка результатов). */
+    public static function deviceLabel(string $ua): string
+    {
+        if ($ua === '') {
+            return 'Устройство';
+        }
+        $os = 'Устройство';
+        foreach (['iPhone' => 'iPhone', 'iPad' => 'iPad', 'Android' => 'Android', 'Windows' => 'Windows', 'Macintosh' => 'Mac', 'Linux' => 'Linux'] as $needle => $name) {
+            if (stripos($ua, $needle) !== false) {
+                $os = $name;
+                break;
+            }
+        }
+        $browser = '';
+        foreach (['YaBrowser' => 'Яндекс Браузер', 'Edg' => 'Edge', 'OPR' => 'Opera', 'Firefox' => 'Firefox', 'Chrome' => 'Chrome', 'CriOS' => 'Chrome', 'Safari' => 'Safari'] as $needle => $name) {
+            if (stripos($ua, $needle) !== false) {
+                $browser = $name;
+                break;
+            }
+        }
+        return $browser !== '' ? $os . ', ' . $browser : $os;
+    }
+
+    /** Пояснение к HTTP-статусу push-службы: 0 — нет связи, -1 — сообщение не отправлялось. */
+    public static function statusNote(int $status): string
+    {
+        if ($status >= 200 && $status < 300) {
+            return 'Принято push-службой';
+        }
+        switch ($status) {
+            case -1:
+                return 'Не отправлялось (адрес подписки не поддерживается или не удалось зашифровать)';
+            case 0:
+                return 'Нет связи с push-службой';
+            case 401:
+            case 403:
+                return 'Push-служба отклонила ключи сервера';
+            case 404:
+            case 410:
+                return 'Подписка недействительна и удалена: включите уведомления на устройстве заново';
+            case 413:
+                return 'Сообщение слишком большое';
+            case 429:
+                return 'Слишком много запросов к push-службе, повторите позже';
+        }
+        return 'Ошибка push-службы (код ' . $status . ')';
     }
 }

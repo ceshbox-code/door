@@ -36,7 +36,7 @@ final class PushSubscriptionRepository
     /** @return array<int,array> */
     public function forUser(int $userId): array
     {
-        $st = Database::pdo()->prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ? ORDER BY id');
+        $st = Database::pdo()->prepare('SELECT id, endpoint, p256dh, auth, user_agent FROM push_subscriptions WHERE user_id = ? ORDER BY id');
         $st->execute([$userId]);
         return $st->fetchAll();
     }

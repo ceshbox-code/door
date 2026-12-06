@@ -4,7 +4,7 @@
   const { h, clear, dt, errBox, modal, pager, periodPicker } = UI;
 
   const ACTIONS = {
-    'auth.login': 'Вход в систему', 'auth.logout': 'Выход', 'auth.login_failed': 'Неудачная попытка входа', 'auth.login_blocked': 'Вход заблокирован (лимит попыток)', 'auth.captcha_failed': 'Неверная капча при входе',
+    'auth.login': 'Вход в систему', 'notification.test': 'Тестовое уведомление администратора', 'door_price.propose': 'Предложена цена двери', 'door_price.approve': 'Утверждена цена двери', 'door_price.reject': 'Отклонена цена двери', 'door_price.supersede': 'Цена двери заменена новой', 'sale.create': 'Продана дверь', 'sale.void': 'Отменена продажа двери', 'auth.logout': 'Выход', 'auth.login_failed': 'Неудачная попытка входа', 'auth.login_blocked': 'Вход заблокирован (лимит попыток)', 'auth.captcha_failed': 'Неверная капча при входе',
     'auth.webauthn_register': 'Включён вход по биометрии', 'auth.webauthn_register_failed': 'Не удалось включить биометрию', 'auth.webauthn_revoke': 'Отключён вход по биометрии', 'access.denied': 'Отказ в доступе',
     'door.create': 'Создана дверь', 'work_record.create': 'Зарегистрирована работа', 'work_record.void': 'Аннулирована работа',
     'photo.upload': 'Загружено фото', 'photo.delete': 'Удалено фото',

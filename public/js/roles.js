@@ -23,6 +23,7 @@
     sales:       { view: 'sales',     need: ['sales.view_all', 'sales.create'], title: 'Продажи' },
     prices:      { view: 'prices',    need: ['prices.approve'], title: 'Утверждение цен' },
     notifications: { view: 'notifications', need: [], title: 'Уведомления' },   // для всех вошедших; открывается колокольчиком в шапке
+    settings:    { view: 'settings', need: [], title: 'Настройки' },             // для всех вошедших: вход, уведомления, приложение
   };
 
   /* groups — то, что показано в меню (в заданном порядке); reachable — экраны, доступные по ссылкам из других экранов
@@ -30,20 +31,20 @@
   const PROFILES = {
     master: {
       label: 'Мастер', theme: 'master',
-      groups: [{ title: '', items: ['home', 'register', 'works', 'finance'] }],
+      groups: [{ title: '', items: ['home', 'register', 'works', 'finance', 'settings'] }],
       reachable: ['doors', 'notifications'],
       titles: {},
-      bottomNav: { home: 'Главная', register: 'Работа', works: 'Работы', finance: 'Начисления' },
+      bottomNav: { home: 'Главная', register: 'Работа', works: 'Работы', finance: 'Начисления', settings: 'Настройки' },
     },
     director: {
       label: 'Директор', theme: 'director',
-      groups: [{ title: '', items: ['home', 'review', 'prices', 'works', 'stock', 'sales', 'finance', 'reports', 'rates', 'work-types'] }],
+      groups: [{ title: '', items: ['home', 'review', 'prices', 'works', 'stock', 'sales', 'finance', 'reports', 'rates', 'work-types', 'settings'] }],
       reachable: ['doors', 'executors', 'notifications'],
       titles: {}, bottomNav: null,
     },
     owner: {
       label: 'Администратор', theme: 'owner',
-      groups: [{ title: '', items: ['home', 'works', 'stock', 'sales', 'finance', 'reports', 'work-types', 'rates', 'audit', 'users'] }],
+      groups: [{ title: '', items: ['home', 'works', 'stock', 'sales', 'finance', 'reports', 'work-types', 'rates', 'audit', 'users', 'settings'] }],
       reachable: ['doors', 'executors', 'notifications'],
       titles: {}, bottomNav: null,
     },
@@ -51,10 +52,10 @@
     // сейчас доступна только главная. Двери, работы и финансы менеджеру недоступны.
     manager: {
       label: 'Менеджер', theme: 'manager',
-      groups: [{ title: '', items: ['home', 'stock', 'sales'] }],
+      groups: [{ title: '', items: ['home', 'stock', 'sales', 'settings'] }],
       reachable: ['notifications'],
       titles: { stock: 'Малый склад', sales: 'Мои продажи' },
-      bottomNav: { home: 'Главная', stock: 'Склад', sales: 'Продажи' },
+      bottomNav: { home: 'Главная', stock: 'Склад', sales: 'Продажи', settings: 'Настройки' },
     },
   };
 

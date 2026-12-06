@@ -178,6 +178,7 @@ return static function (Router $router): void {
     $router->get('/api/v1/notifications',                  Guard::auth([$notif, 'index']));
     $router->get('/api/v1/notifications/unread-count',     Guard::auth([$notif, 'unreadCount']));
     $router->post('/api/v1/notifications/read-all',        Guard::auth([$notif, 'readAll']));
+    $router->post('/api/v1/notifications/test',            Guard::auth([$notif, 'test'], 'users.manage'));
     $router->post('/api/v1/notifications/{id}/read',       Guard::auth([$notif, 'read']));
     $router->get('/api/v1/push/config',                    Guard::auth([$pushc, 'config']));
     $router->post('/api/v1/push/subscribe',                Guard::auth([$pushc, 'subscribe']));

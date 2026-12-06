@@ -59,12 +59,12 @@ const P = {
   master: ['work.register', 'work.view_own', 'doors.lookup', 'finance.view_own'],
 };
 const menu = role => R.menuFor(role, P[role]).flatMap(g => g.items.map(i => i.path));
-t('профили ролей: менеджер видит только главную, склад и продажи', () => {
-  assert.deepStrictEqual(menu('manager'), ['home', 'stock', 'sales']);
+t('профили ролей: менеджер видит только главную, склад, продажи и настройки', () => {
+  assert.deepStrictEqual(menu('manager'), ['home', 'stock', 'sales', 'settings']);
   for (const path of ['doors', 'works', 'finance', 'reports', 'rates', 'work-types', 'audit', 'users', 'review', 'prices', 'register', 'executors']) assert.ok(!R.canOpen('manager', P.manager, path), path);
   assert.strictEqual(R.titleFor('manager', 'stock'), 'Малый склад');
   assert.strictEqual(R.titleFor('manager', 'sales'), 'Мои продажи');
-  assert.deepStrictEqual(R.bottomNav('manager', P.manager).map(i => i.path), ['home', 'stock', 'sales']);
+  assert.deepStrictEqual(R.bottomNav('manager', P.manager).map(i => i.path), ['home', 'stock', 'sales', 'settings']);
 });
 t('профили ролей: директор утверждает цены, администратор только смотрит, мастер склада не видит', () => {
   assert.ok(menu('director').includes('prices') && menu('director').includes('stock') && menu('director').includes('sales'));
@@ -77,5 +77,14 @@ t('профили ролей: директор утверждает цены, а
 t('права из сессии важнее профиля: без sales.* экран продаж закрыт', () => {
   assert.ok(!R.canOpen('manager', ['stock.view'], 'sales'));
   assert.ok(!R.canOpen('director', ['stock.view', 'sales.view_all'], 'prices'));
+});
+t('настройки доступны всем ролям; без права просмотра — нет, неизвестной роли — нет', () => {
+  for (const role of ['master', 'director', 'owner', 'manager']) {
+    assert.ok(R.canOpen(role, P[role], 'settings'), role);
+    assert.ok(menu(role).includes('settings'), role + ': пункт меню');
+    assert.strictEqual(R.titleFor(role, 'settings'), 'Настройки');
+  }
+  assert.deepStrictEqual(R.bottomNav('master', P.master).map(i => i.path).slice(-1), ['settings'], 'у мастера «Настройки» — последняя кнопка нижней панели');
+  assert.strictEqual(R.fallback('master', P.master, 'settings'), 'settings');
 });
 console.log('\n' + n + ' проверок пройдено');

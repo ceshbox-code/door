@@ -41,7 +41,7 @@ final class NotificationRules
         'work_submitted' => 'Работа сдана', 'work_resubmitted' => 'Работа исправлена', 'work_accepted' => 'Работа принята',
         'work_rejected' => 'Работа отклонена', 'work_voided' => 'Работа аннулирована', 'price_proposed' => 'Цена на утверждение',
         'price_approved' => 'Цена утверждена', 'price_rejected' => 'Цена отклонена', 'sale_created' => 'Продажа',
-        'sale_voided' => 'Продажа отменена', 'payment_posted' => 'Выплата',
+        'sale_voided' => 'Продажа отменена', 'payment_posted' => 'Выплата', 'test' => 'Проверка',
     ];
 
     public static function handles(string $action): bool

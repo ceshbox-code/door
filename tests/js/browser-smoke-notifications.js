@@ -161,7 +161,7 @@ const lastBadge = page => page.evaluate(() => window.__badge[window.__badge.leng
   await test('push: включение подписывает устройство, отправляет подписку на сервер; выключение снимает её', async () => {
     const st = { items: mkItems() };
     const { ctx, page, errors, calls } = await session(browser, 'director', st, { push: true });
-    await page.goto(url + '/#/notifications'); await page.waitForSelector('button:has-text("Включить уведомления")');
+    await page.goto(url + '/#/settings'); await page.waitForSelector('button:has-text("Включить уведомления")');
     await page.click('button:has-text("Включить уведомления")');
     await page.waitForSelector('button:has-text("Выключить на этом устройстве")');
     const sub = calls.find(c => c.method === 'POST' && c.path === '/push/subscribe');
@@ -178,7 +178,7 @@ const lastBadge = page => page.evaluate(() => window.__badge[window.__badge.leng
   await test('push: сервер без поддержки — понятное сообщение, подписка не создаётся', async () => {
     const st = { items: mkItems(), pushEnabled: false };
     const { ctx, page, errors, calls } = await session(browser, 'director', st, { push: true });
-    await page.goto(url + '/#/notifications'); await page.waitForSelector('button:has-text("Включить уведомления")');
+    await page.goto(url + '/#/settings'); await page.waitForSelector('button:has-text("Включить уведомления")');
     await page.click('button:has-text("Включить уведомления")'); await page.waitForSelector('.alert.err');
     assert.ok((await page.textContent('.alert.err')).includes('не поддерживает push'));
     assert.ok(!calls.some(c => c.path === '/push/subscribe'));
@@ -188,7 +188,7 @@ const lastBadge = page => page.evaluate(() => window.__badge[window.__badge.leng
   await test('push: после входа подписка привязывается к текущему пользователю, при выходе — отвязывается до выхода', async () => {
     const st = { items: mkItems() };
     const { ctx, page, errors, calls } = await session(browser, 'master', st, { push: true });
-    await page.goto(url + '/#/notifications'); await page.waitForSelector('button:has-text("Включить уведомления")');
+    await page.goto(url + '/#/settings'); await page.waitForSelector('button:has-text("Включить уведомления")');
     await page.click('button:has-text("Включить уведомления")'); await page.waitForSelector('button:has-text("Выключить на этом устройстве")');
     calls.length = 0;
     await page.evaluate(() => window.DoorPush.sync()); await page.waitForTimeout(200);
@@ -199,6 +199,16 @@ const lastBadge = page => page.evaluate(() => window.__badge[window.__badge.leng
     const iu = calls.findIndex(c => c.path === '/push/unsubscribe'), il = calls.findIndex(c => c.path === '/auth/logout');
     assert.ok(iu >= 0, 'при выходе подписка отвязана на сервере');
     assert.ok(il >= 0 && iu < il, 'отвязка идёт до выхода');
+    assert.deepStrictEqual(errors, []); await ctx.close();
+  });
+
+  await test('экран «Уведомления» без переключателя push: ссылка на «Настройки»', async () => {
+    const st = { items: mkItems() };
+    const { ctx, page, errors } = await session(browser, 'director', st, { push: true });
+    await page.goto(url + '/#/notifications'); await page.waitForSelector('.notif');
+    assert.ok(!(await page.$('button:has-text("Включить уведомления")')), 'переключатель переехал в настройки');
+    await page.click('a:has-text("Настройки уведомлений")'); await page.waitForFunction(() => location.hash === '#/settings');
+    await page.waitForSelector('button:has-text("Включить уведомления")');
     assert.deepStrictEqual(errors, []); await ctx.close();
   });
 

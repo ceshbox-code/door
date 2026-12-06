@@ -75,7 +75,7 @@ const base = (state, role) => async (m, p, q, body) => {
     const { ctx, page, errors } = await session(browser, url, 'manager', st);
     await page.goto(url + '/#/doors'); await page.waitForSelector('nav.menu');
     const items = await page.$$eval('nav.menu a[data-p]', a => a.map(x => x.dataset.p));
-    assert.deepStrictEqual(items, ['home', 'stock', 'sales']);
+    assert.deepStrictEqual(items, ['home', 'stock', 'sales', 'settings']);
     assert.strictEqual(await page.evaluate(() => location.hash), '#/home');
     await page.goto(url + '/#/finance'); await page.waitForSelector('nav.menu'); await page.waitForTimeout(200);
     assert.strictEqual(await page.evaluate(() => location.hash), '#/home');

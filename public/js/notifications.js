@@ -141,7 +141,7 @@
     });
   }
 
-  // ------------------------------------------------------------------ экран «Уведомления»
+  // ------------------------------------------------------------------ включение уведомлений (карточка для экрана «Настройки»)
 
   const STATE_TEXT = {
     on: 'Включены на этом устройстве: уведомления приходят, даже когда приложение закрыто.',
@@ -151,33 +151,73 @@
     unsupported: 'Этот браузер не поддерживает push-уведомления. Уведомления внутри приложения (колокольчик) работают.',
   };
 
-  async function notifications(ctx, root) {
-    root.appendChild(h('h1', {}, 'Уведомления'));
-    const pushBox = h('div', { class: 'card' });
-    const list = h('div');
-    const filter = h('select', { 'aria-label': 'Показать' }, h('option', { value: '' }, 'Все'), h('option', { value: '1' }, 'Непрочитанные'));
-    const readAll = h('button', { class: 'btn secondary', type: 'button' }, 'Прочитать все');
-    let page = 1;
-    root.append(pushBox, h('div', { class: 'card' }, h('div', { class: 'row' }, filter, readAll)), list);
+  /** Результат тестового уведомления для администратора: что создано и дошло ли до push-службы по каждому устройству. */
+  function testResult(res) {
+    const box = h('div', { style: 'margin-top:.6rem' });
+    const p = res.push || {};
+    box.appendChild(alert('ok', 'Тестовое уведомление создано: оно в списке «Уведомления» и в счётчике колокольчика.'));
+    if (!p.available) {
+      box.appendChild(alert('err', 'Push на сервере недоступен (нет поддержки OpenSSL или curl, либо не применена миграция уведомлений). Уведомление внутри приложения работает.'));
+    } else if (!p.subscriptions) {
+      box.appendChild(h('p', { class: 'muted' }, 'У вас нет устройств с включёнными push-уведомлениями. Включите их выше на нужном устройстве и повторите.'));
+    } else {
+      box.appendChild(h('ul', { class: 'plain' }, p.results.map(r => h('li', {},
+        h('strong', {}, r.device), ': ', r.note, r.ok ? '' : ' (код ' + r.status + ')'))));
+      if (p.results.some(r => r.ok)) box.appendChild(h('p', { class: 'muted' }, 'Если сообщение не появилось на устройстве за минуту, проверьте разрешения уведомлений и режим экономии заряда на телефоне.'));
+    }
+    return box;
+  }
 
-    async function drawPush() {
-      clear(pushBox);
+  /** Карточка «Уведомления» для экрана «Настройки»: включение и выключение на этом устройстве; администратору — тестовое уведомление. */
+  async function pushCard(ctx) {
+    const card = h('div', { class: 'card' });
+    async function draw() {
+      clear(card);
       const st = await Push.state();
       const msg = h('div');
-      pushBox.append(h('h2', { style: 'margin-top:0' }, 'Уведомления на телефоне и компьютере'), h('p', { class: 'muted' }, STATE_TEXT[st.code] || ''));
+      card.append(h('h2', { style: 'margin-top:0' }, 'Уведомления'),
+        h('p', { class: 'muted' }, 'Сообщения о сданных работах, решениях по ним, ценах, продажах и выплатах: колокольчик в шапке, число на иконке приложения и push на устройство.'),
+        h('h3', {}, 'На этом устройстве'), h('p', { class: 'muted' }, STATE_TEXT[st.code] || ''));
       const mk = (label, cls, fn) => {
         const b = h('button', { class: 'btn ' + cls, type: 'button' }, label);
         b.addEventListener('click', async () => {
           b.disabled = true; clear(msg);
-          try { await fn(); await drawPush(); }
+          try { await fn(); await draw(); }
           catch (e) { b.disabled = false; msg.appendChild(alert('err', e && e.message ? e.message : 'Не удалось выполнить действие')); }
         });
         return b;
       };
-      if (st.code === 'off') pushBox.append(mk('Включить уведомления', '', Push.enable));
-      if (st.code === 'on') pushBox.append(mk('Выключить на этом устройстве', 'secondary', Push.disable));
-      pushBox.append(msg);
+      const row = h('div', { class: 'row' });
+      if (st.code === 'off') row.appendChild(mk('Включить уведомления', '', Push.enable));
+      if (st.code === 'on') row.appendChild(mk('Выключить на этом устройстве', 'secondary', Push.disable));
+      row.appendChild(h('a', { class: 'btn secondary', href: '#/notifications' }, 'Открыть уведомления'));
+      card.append(row, msg);
+      if (ctx.permissions.includes('users.manage')) {                                  // только администратор
+        const out = h('div');
+        const t = h('button', { class: 'btn secondary', type: 'button' }, 'Тестовое уведомление');
+        t.addEventListener('click', async () => {
+          t.disabled = true; clear(out);
+          try { const res = await Api.post('/notifications/test'); out.appendChild(testResult(res)); refresh(); }
+          catch (e) { out.appendChild(errBox(e)); }
+          t.disabled = false;
+        });
+        card.append(h('h3', {}, 'Проверка (администратор)'),
+          h('p', { class: 'muted' }, 'Отправляет уведомление вам самому: в приложение и на все ваши устройства с включёнными push, и показывает ответ push-службы по каждому устройству.'), t, out);
+      }
     }
+    await draw();
+    return card;
+  }
+
+  // ------------------------------------------------------------------ экран «Уведомления»
+
+  async function notifications(ctx, root) {
+    root.appendChild(h('h1', {}, 'Уведомления'));
+    const list = h('div');
+    const filter = h('select', { 'aria-label': 'Показать' }, h('option', { value: '' }, 'Все'), h('option', { value: '1' }, 'Непрочитанные'));
+    const readAll = h('button', { class: 'btn secondary', type: 'button' }, 'Прочитать все');
+    let page = 1;
+    root.append(h('div', { class: 'card' }, h('div', { class: 'row' }, filter, readAll, h('a', { class: 'btn secondary', href: '#/settings' }, 'Настройки уведомлений'))), list);
 
     async function load() {
       clear(list).appendChild(h('p', { class: 'muted' }, 'Загрузка…'));
@@ -210,11 +250,10 @@
       try { await Api.post('/notifications/read-all'); setUnread(0); await load(); } catch (e) { clear(list).appendChild(errBox(e)); }
       readAll.disabled = false;
     });
-    drawPush();
     load();
   }
 
   w.Views.notifications = notifications;
   w.DoorPush = Push;
-  w.DoorNotifications = { refresh: refresh, _setUnread: setUnread };
+  w.DoorNotifications = { refresh: refresh, pushCard: pushCard, _setUnread: setUnread };
 })(window);

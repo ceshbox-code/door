@@ -181,7 +181,7 @@
     root.appendChild(h('h1', {}, 'Главная'));
     await (can(ctx, 'stats.view') ? homeStats(ctx, root) : can(ctx, 'finance.view_own') ? homeMaster(ctx, root) : homeStock(ctx, root));
     if (w.Offline && can(ctx, 'work.register')) { const q = await Offline.panel(ctx); if (q) root.appendChild(q); }     // неотправленные работы
-    if (w.Bio && !ctx.offline) { const bio = await Bio.card(ctx).catch(() => null); if (bio) root.appendChild(bio); }   // вход по биометрии (все роли)
+    // вход по биометрии перенесён в «Настройки»
   }
 
   function homeOffline(box) {

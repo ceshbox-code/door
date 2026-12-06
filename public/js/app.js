@@ -6,7 +6,7 @@
   const ctx = { user: null, permissions: [], role: null };
 
   // Разделы, меню и права по ролям описаны в roles.js (проверяется tests/js/roles.test.js).
-  const ICONS = { home: '🏠', register: '➕', works: '📋', finance: '💰', doors: '🚪', stock: '📦', sales: '💳' };
+  const ICONS = { home: '🏠', register: '➕', works: '📋', finance: '💰', doors: '🚪', stock: '📦', sales: '💳', settings: '⚙️' };
 
   Api.state.onUnauth = () => { if (ctx.user) { ctx.user = null; showLogin('Сессия завершена. Войдите снова.'); } };
 
@@ -193,7 +193,7 @@
   let token = 0;
   /* ---- Самовосстановление при смеси версий файлов (старый index.html или кэш телефона + новые скрипты) ---- */
   const SHELL_V = (() => { try { const m = /[?&]v=(\d+)/.exec((document.currentScript || {}).src || ''); return m ? m[1] : ''; } catch (e) { return ''; } })();
-  const LAZY_VIEWS = { stock: ['stock-logic.js', 'stock.js'], sales: ['stock-logic.js', 'stock.js'], prices: ['stock-logic.js', 'stock.js'], notifications: ['notifications.js'] };
+  const LAZY_VIEWS = { stock: ['stock-logic.js', 'stock.js'], sales: ['stock-logic.js', 'stock.js'], prices: ['stock-logic.js', 'stock.js'], notifications: ['notifications.js'], settings: ['notifications.js', 'settings.js'] };
   function injectScript(src, text) {
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
@@ -300,6 +300,7 @@
     }
   }
   w.route = route;
+  w.DoorApp = { hardRefresh: hardRefresh, logout: logout, version: SHELL_V };        // для экрана «Настройки»
   window.addEventListener('hashchange', route);
 
   // Восстановление сессии при загрузке
