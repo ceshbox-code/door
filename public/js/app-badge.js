@@ -1,7 +1,8 @@
 'use strict';
 /* Число на иконке установленного приложения (Badging API, ТЗ: уведомления директору).
-   Складывает число работ, ожидающих приёмки (review-badge.js), и число цен на утверждении (stock.js) и показывает его
-   на иконке через navigator.setAppBadge. Пока значение не меняется, ничего не вызывает; при нуле или выходе из системы
+   Показывает на иконке число непрочитанных уведомлений (notifications.js). Если уведомления на сервере ещё не включены
+   (миграция 022 не применена), показывает прежнюю сумму: работы на приёмке (review-badge.js) плюс цены на утверждении
+   (stock.js). Число передаётся через navigator.setAppBadge. Пока значение не меняется, ничего не вызывает; при нуле или выходе из системы
    значок снимается. Когда окно приложения свёрнуто (вкладка скрыта), сами счётчики опрос приостанавливают, поэтому
    здесь раз в минуту обновляются те источники, которые уже подтвердили доступ (запросы с X-Door-Poll не продлевают сессию).
    Ограничения платформ: число на иконке показывают установленное приложение (PWA) в Chrome/Edge/Яндекс на компьютере и
@@ -12,22 +13,26 @@
   var doc = global.document, nav = global.navigator;
   if (!doc || global.DoorAppBadge) { return; }
 
-  var URLS = { review: '/api/v1/work-records/pending-count', prices: '/api/v1/prices/pending-count' };
+  var URLS = { review: '/api/v1/work-records/pending-count', prices: '/api/v1/prices/pending-count', notifications: '/api/v1/notifications/unread-count' };
   var HIDDEN_MS = 60000;
-  var sources = { review: { count: 0, active: false }, prices: { count: 0, active: false } };
+  var sources = { review: { count: 0, active: false }, prices: { count: 0, active: false }, notifications: { count: 0, active: false } };
   var shown = null;
   var timer = null;
   var busy = false;
 
   /* ---------- чистые функции ---------- */
 
+  function clamp(v) {
+    var n = Math.floor(Number(v));
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+
+  /** Число на иконке: непрочитанные уведомления, если источник активен; иначе сумма остальных подтверждённых источников. */
   function total(src) {
+    if (src.notifications && src.notifications.active) { return clamp(src.notifications.count); }
     var sum = 0;
     for (var k in src) {
-      if (Object.prototype.hasOwnProperty.call(src, k) && src[k] && src[k].active) {
-        var n = Math.floor(Number(src[k].count));
-        if (isFinite(n) && n > 0) { sum += n; }
-      }
+      if (k !== 'notifications' && Object.prototype.hasOwnProperty.call(src, k) && src[k] && src[k].active) { sum += clamp(src[k].count); }
     }
     return sum;
   }
@@ -68,7 +73,7 @@
     schedule();
   });
 
-  function anyActive() { return sources.review.active || sources.prices.active; }
+  function anyActive() { return sources.review.active || sources.prices.active || sources.notifications.active; }
 
   function pollSource(key) {
     return global.fetch(URLS[key], { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json', 'X-Door-Poll': '1' } })

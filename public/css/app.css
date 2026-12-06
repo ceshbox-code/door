@@ -119,3 +119,15 @@ ul.plain{list-style:none;padding:0;margin:0}ul.plain li{padding:.45rem 0;border-
 /* Кнопка «Не принято работ» (my-rejected.js) не должна закрывать последние элементы страницы и нижнюю навигацию */
 body.has-dr-btn main{padding-bottom:6rem}
 @media(max-width:959px){body.has-bottomnav .dr-btn{bottom:calc(58px + 12px + env(safe-area-inset-bottom,0px))}body.has-bottomnav.has-dr-btn main{padding-bottom:10rem}}
+
+/* ТЗ 2.3: уведомления */
+.topbar .bell{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:42px;min-height:40px;border:1px solid rgba(255,255,255,.4);border-radius:8px;color:inherit;text-decoration:none;font-size:1.1rem;line-height:1}
+.topbar .bell.hidden{display:none}
+.topbar .bell .count-badge{position:absolute;top:-7px;right:-7px;margin:0;min-width:1.25rem;line-height:1.25rem;padding:0 .3rem;font-size:.7rem;border:2px solid var(--brand)}
+.notif-list{padding:0;overflow:hidden}
+.notif{padding:.8rem 1rem;border-bottom:1px solid var(--line);cursor:pointer;border-left:4px solid transparent}
+.notif:last-child{border-bottom:0}
+.notif:hover,.notif:focus-visible{background:rgba(127,127,127,.08);outline:none}
+.notif.unread{border-left-color:var(--accent);background:rgba(127,127,127,.06)}
+.notif.unread .nt{font-weight:700}
+.notif .nt{font-weight:500}.notif .nb{margin-top:.15rem}.notif .nd{font-size:.8rem;margin-top:.25rem}

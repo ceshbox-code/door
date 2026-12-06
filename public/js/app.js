@@ -156,7 +156,7 @@
       if (!go) return;
     }
     let notice = null;
-    try { await Api.post('/auth/logout'); }
+    try { if (window.DoorPush) await window.DoorPush.detach(); await Api.post('/auth/logout'); }
     catch (e) { if (e && e.code === 'NETWORK') notice = 'Без связи сессия на сервере не завершена. Выйдите ещё раз, когда появится интернет.'; }
     Offline.clearIdentity();
     ctx.user = null; ctx.offline = false; location.hash = ''; showLogin(notice);
@@ -185,6 +185,7 @@
       h('header', { class: 'topbar' },
         h('button', { class: 'burger', 'aria-label': 'Меню', onclick: () => { menu.classList.add('open'); scrim.classList.remove('hidden'); } }, '☰'),
         title, h('span', { class: 'badge' }, profile().label),
+        h('a', { class: 'bell', href: '#/notifications', 'aria-label': 'Уведомления', title: 'Уведомления' }, '🔔'),
         bottom ? h('button', { class: 'logout', onclick: logout }, 'Выйти') : null),
       netbar, scrim, menu, main, bottom);
   }
@@ -192,7 +193,7 @@
   let token = 0;
   /* ---- Самовосстановление при смеси версий файлов (старый index.html или кэш телефона + новые скрипты) ---- */
   const SHELL_V = (() => { try { const m = /[?&]v=(\d+)/.exec((document.currentScript || {}).src || ''); return m ? m[1] : ''; } catch (e) { return ''; } })();
-  const LAZY_VIEWS = { stock: ['stock-logic.js', 'stock.js'], sales: ['stock-logic.js', 'stock.js'], prices: ['stock-logic.js', 'stock.js'] };
+  const LAZY_VIEWS = { stock: ['stock-logic.js', 'stock.js'], sales: ['stock-logic.js', 'stock.js'], prices: ['stock-logic.js', 'stock.js'], notifications: ['notifications.js'] };
   function injectScript(src, text) {
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');

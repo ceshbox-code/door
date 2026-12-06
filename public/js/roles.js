@@ -22,6 +22,7 @@
     stock:       { view: 'stock',     need: ['stock.view'], title: 'Склад' },
     sales:       { view: 'sales',     need: ['sales.view_all', 'sales.create'], title: 'Продажи' },
     prices:      { view: 'prices',    need: ['prices.approve'], title: 'Утверждение цен' },
+    notifications: { view: 'notifications', need: [], title: 'Уведомления' },   // для всех вошедших; открывается колокольчиком в шапке
   };
 
   /* groups — то, что показано в меню (в заданном порядке); reachable — экраны, доступные по ссылкам из других экранов
@@ -30,20 +31,20 @@
     master: {
       label: 'Мастер', theme: 'master',
       groups: [{ title: '', items: ['home', 'register', 'works', 'finance'] }],
-      reachable: ['doors'],
+      reachable: ['doors', 'notifications'],
       titles: {},
       bottomNav: { home: 'Главная', register: 'Работа', works: 'Работы', finance: 'Начисления' },
     },
     director: {
       label: 'Директор', theme: 'director',
       groups: [{ title: '', items: ['home', 'review', 'prices', 'works', 'stock', 'sales', 'finance', 'reports', 'rates', 'work-types'] }],
-      reachable: ['doors', 'executors'],
+      reachable: ['doors', 'executors', 'notifications'],
       titles: {}, bottomNav: null,
     },
     owner: {
       label: 'Администратор', theme: 'owner',
       groups: [{ title: '', items: ['home', 'works', 'stock', 'sales', 'finance', 'reports', 'work-types', 'rates', 'audit', 'users'] }],
-      reachable: ['doors', 'executors'],
+      reachable: ['doors', 'executors', 'notifications'],
       titles: {}, bottomNav: null,
     },
     // Менеджер (ТЗ 2.2, 23.5): склад и продажи. Экраны «Малый склад» и «Мои продажи» добавляются на этапе 4;
@@ -51,7 +52,7 @@
     manager: {
       label: 'Менеджер', theme: 'manager',
       groups: [{ title: '', items: ['home', 'stock', 'sales'] }],
-      reachable: [],
+      reachable: ['notifications'],
       titles: { stock: 'Малый склад', sales: 'Мои продажи' },
       bottomNav: { home: 'Главная', stock: 'Склад', sales: 'Продажи' },
     },

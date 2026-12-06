@@ -172,6 +172,16 @@ return static function (Router $router): void {
     $router->get('/api/v1/export/pdf/sales',       Guard::auth([$exp, 'sales'],      'reports.export'));
     $router->get('/api/v1/stats/warehouse',        Guard::auth([new \App\Controllers\WarehouseStatsController(), 'summary'],  'sales.view_all'));
     $router->get('/api/v1/sales/managers',         Guard::auth([new \App\Controllers\WarehouseStatsController(), 'managers'], 'sales.view_all'));
+    // ТЗ 2.3: уведомления текущего пользователя и подписка устройства на push (доступны любому вошедшему)
+    $notif = new \App\Controllers\NotificationController();
+    $pushc = new \App\Controllers\PushController();
+    $router->get('/api/v1/notifications',                  Guard::auth([$notif, 'index']));
+    $router->get('/api/v1/notifications/unread-count',     Guard::auth([$notif, 'unreadCount']));
+    $router->post('/api/v1/notifications/read-all',        Guard::auth([$notif, 'readAll']));
+    $router->post('/api/v1/notifications/{id}/read',       Guard::auth([$notif, 'read']));
+    $router->get('/api/v1/push/config',                    Guard::auth([$pushc, 'config']));
+    $router->post('/api/v1/push/subscribe',                Guard::auth([$pushc, 'subscribe']));
+    $router->post('/api/v1/push/unsubscribe',              Guard::auth([$pushc, 'unsubscribe']));
     $router->get('/api/v1/export/pdf/payroll/{id}', Guard::auth([$exp, 'payslip'],    ['reports.export', 'finance.view_own']));
     $router->get('/api/v1/export/csv',              Guard::auth([$exp, 'csv'],        'reports.export'));
     $router->get('/api/v1/export/xlsx',             Guard::auth([$exp, 'xlsx'],       'reports.export'));

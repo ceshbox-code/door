@@ -41,6 +41,7 @@ async function session(browser, role, perms, st, viewport) {
     else if (p === '/auth/logout') out = {};
     else if (p === '/work-records/pending-count') { if (st.reviewStatus) status = st.reviewStatus; out = { count: st.review }; }
     else if (p === '/prices/pending-count') { if (st.pricesStatus) status = st.pricesStatus; out = { count: st.prices }; }
+    else if (p === '/notifications/unread-count') out = { count: 0, enabled: false };     // миграция 022 не применена: используются счётчики приёмки и цен
     else if (p === '/work-types') out = { items: TYPES, total: 1, page: 1, per_page: 200 };
     else if (p === '/work-records' && req.method() === 'GET' && u.searchParams.get('review_status') === 'rejected') out = { items: [], total: 0, page: 1, per_page: 200, review_counts: { rejected: st.rejected || 0, pending: st.pendingMine || 0 } };
     else if (p.startsWith('/work-records') && req.method() === 'GET') out = { items: [], total: 0, page: 1, per_page: 30, review_counts: { pending: 0, rejected: 0 } };
