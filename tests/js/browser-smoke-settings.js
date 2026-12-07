@@ -74,7 +74,8 @@ async function session(browser, role, st, opts) {
     else if (p === '/notifications/test') out = st.testResult || { notification_id: 5, push: { available: true, subscriptions: 2, results: [
       { device: 'iPhone, Safari', status: 201, ok: true, note: 'Принято push-службой' },
       { device: 'Windows, Яндекс Браузер', status: 410, ok: false, note: 'Подписка недействительна и удалена: включите уведомления на устройстве заново' }] } };
-    else if (p === '/push/config') out = { enabled: st.pushEnabled !== false, public_key: st.pushEnabled === false ? null : PUSH_KEY };
+    else if (p === '/push/config') out = { enabled: st.pushEnabled !== false, public_key: st.pushEnabled === false ? null : PUSH_KEY, message: st.pushEnabled === false ? (st.pushMessage || null) : null };
+    else if (p === '/push/diagnose') out = st.diagnose || { ok: true, checks: [{ key: 'openssl', title: 'Расширение PHP openssl', ok: true, detail: '' }] };
     else if (p === '/push/subscribe') out = { subscribed: true };
     else if (p === '/push/unsubscribe') out = { subscribed: false };
     else if (p === '/work-records/pending-count') out = { count: 7 };
@@ -170,6 +171,43 @@ const goSettings = async (page, role) => {
       assert.ok((await page.textContent('main')).includes(expected), expected);
       assert.deepStrictEqual(errors, []); await ctx.close();
     }
+  });
+
+  await test('администратор: «Проверить push на сервере» показывает каждую проверку с причиной; готовый сервер — зелёный итог', async () => {
+    const bad = { ok: false, checks: [
+      { key: 'openssl', title: 'Расширение PHP openssl', ok: true, detail: '' },
+      { key: 'tables', title: 'Таблицы уведомлений в базе данных', ok: false, detail: 'Таблиц нет: примените миграцию 022_notifications.sql (установщик релиза делает это сам, если запустить его ещё раз).' },
+      { key: 'network', title: 'Доступ к push-службам из контейнера (fcm.googleapis.com)', ok: false, detail: 'Контейнер не может подключиться к push-службе (Could not resolve host).' }] };
+    const st = { items: mkItems(), diagnose: bad };
+    const { ctx, page, errors, calls } = await session(browser, 'owner', st, { push: true });
+    await page.goto(url + '/#/home'); await goSettings(page, 'owner');
+    await page.click('button:has-text("Проверить push на сервере")'); await page.waitForSelector('main :text("Push на сервере пока не готов")');
+    assert.ok(calls.some(c => c.method === 'GET' && c.path === '/push/diagnose'));
+    const txt = await page.textContent('main');
+    assert.ok(txt.includes('✅ Расширение PHP openssl') && txt.includes('❌ Таблицы уведомлений в базе данных') && txt.includes('примените миграцию 022') && txt.includes('Could not resolve host'));
+    st.diagnose = { ok: true, checks: [{ key: 'openssl', title: 'Расширение PHP openssl', ok: true, detail: '' }] };
+    await page.click('button:has-text("Проверить push на сервере")'); await page.waitForSelector('main :text("Push на сервере готов к работе")');
+    assert.deepStrictEqual(errors, []); await ctx.close();
+  });
+
+  await test('администратор: если push на сервере выключен, при включении показана причина от сервера', async () => {
+    const st = { items: mkItems(), pushEnabled: false, pushMessage: 'Расширение PHP curl: Подключите расширение curl в PHP контейнера приложения.' };
+    const { ctx, page, errors } = await session(browser, 'owner', st, { push: true });
+    await page.goto(url + '/#/home'); await goSettings(page, 'owner');
+    await page.click('button:has-text("Включить уведомления")'); await page.waitForSelector('.alert.err');
+    assert.ok((await page.textContent('.alert.err')).includes('Подключите расширение curl'));
+    assert.deepStrictEqual(errors, []); await ctx.close();
+  });
+
+  await test('обычный пользователь: проверки сервера нет; при выключенном push — общий текст без технических подробностей', async () => {
+    const st = { items: mkItems(), pushEnabled: false };
+    const { ctx, page, errors } = await session(browser, 'manager', st, { push: true });
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.goto(url + '/#/home'); await goSettings(page, 'manager');
+    assert.ok(!(await page.$('button:has-text("Проверить push на сервере")')));
+    await page.click('button:has-text("Включить уведомления")'); await page.waitForSelector('.alert.err');
+    assert.ok((await page.textContent('.alert.err')).includes('Обратитесь к администратору'));
+    assert.deepStrictEqual(errors, []); await ctx.close();
   });
 
   await test('выход из настроек и обновление приложения', async () => {

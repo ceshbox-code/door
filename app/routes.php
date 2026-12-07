@@ -181,6 +181,7 @@ return static function (Router $router): void {
     $router->post('/api/v1/notifications/test',            Guard::auth([$notif, 'test'], 'users.manage'));
     $router->post('/api/v1/notifications/{id}/read',       Guard::auth([$notif, 'read']));
     $router->get('/api/v1/push/config',                    Guard::auth([$pushc, 'config']));
+    $router->get('/api/v1/push/diagnose',                  Guard::auth([$pushc, 'diagnose'], 'users.manage'));
     $router->post('/api/v1/push/subscribe',                Guard::auth([$pushc, 'subscribe']));
     $router->post('/api/v1/push/unsubscribe',              Guard::auth([$pushc, 'unsubscribe']));
     $router->get('/api/v1/export/pdf/payroll/{id}', Guard::auth([$exp, 'payslip'],    ['reports.export', 'finance.view_own']));

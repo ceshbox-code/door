@@ -89,7 +89,7 @@
 
     async enable() {
       const cfg = await Api.get('/push/config');
-      if (!cfg.enabled || !cfg.public_key) throw new Error('Сервер пока не поддерживает push-уведомления. Уведомления внутри приложения работают.');
+      if (!cfg.enabled || !cfg.public_key) throw new Error((cfg && cfg.message) || 'Push-уведомления на сервере ещё не настроены. Обратитесь к администратору. Уведомления внутри приложения (колокольчик) работают.');
       const perm = await Notification.requestPermission();
       if (perm !== 'granted') throw new Error('Разрешение на уведомления не выдано. Его можно включить в настройках браузера или телефона.');
       const reg = await nav.serviceWorker.ready;
@@ -168,6 +168,15 @@
     return box;
   }
 
+  /** Результат проверки готовности push на сервере (для администратора): каждая проверка с отметкой и причиной. */
+  function diagnoseResult(res) {
+    const box = h('div', { style: 'margin-top:.6rem' });
+    box.appendChild(res.ok ? alert('ok', 'Push на сервере готов к работе. Если сообщения всё равно не приходят, нажмите «Тестовое уведомление» и посмотрите ответ push-службы по устройству.')
+      : alert('err', 'Push на сервере пока не готов. Исправьте отмеченное ниже и повторите проверку.'));
+    box.appendChild(h('ul', { class: 'plain' }, res.checks.map(c => h('li', {}, (c.ok ? '✅ ' : '❌ '), h('strong', {}, c.title), c.ok ? '' : ' — ' + c.detail))));
+    return box;
+  }
+
   /** Карточка «Уведомления» для экрана «Настройки»: включение и выключение на этом устройстве; администратору — тестовое уведомление. */
   async function pushCard(ctx) {
     const card = h('div', { class: 'card' });
@@ -201,8 +210,16 @@
           catch (e) { out.appendChild(errBox(e)); }
           t.disabled = false;
         });
+        const dOut = h('div');
+        const d = h('button', { class: 'btn secondary', type: 'button' }, 'Проверить push на сервере');
+        d.addEventListener('click', async () => {
+          d.disabled = true; clear(dOut).appendChild(h('p', { class: 'muted' }, 'Проверяем…'));
+          try { clear(dOut).appendChild(diagnoseResult(await Api.get('/push/diagnose'))); } catch (e) { clear(dOut).appendChild(errBox(e)); }
+          d.disabled = false;
+        });
         card.append(h('h3', {}, 'Проверка (администратор)'),
-          h('p', { class: 'muted' }, 'Отправляет уведомление вам самому: в приложение и на все ваши устройства с включёнными push, и показывает ответ push-службы по каждому устройству.'), t, out);
+          h('p', { class: 'muted' }, '«Проверить push на сервере» показывает, чего не хватает для push: расширения PHP, таблицы базы, ключи, доступ к push-службам. «Тестовое уведомление» отправляет сообщение вам самому: в приложение и на все ваши устройства с включёнными push, и показывает ответ push-службы по каждому устройству.'),
+          h('div', { class: 'row' }, d, t), dOut, out);
       }
     }
     await draw();

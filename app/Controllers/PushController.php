@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\ApiException;
+use App\Core\Logger;
+use App\Core\Permissions;
 use App\Core\Request;
 use App\Core\Response;
 use App\Helpers\Dates;
@@ -26,12 +28,31 @@ final class PushController extends BaseController
 
     public function config(Request $r): Response
     {
+        $v = null;
         try {
             $v = $this->push->vapid();
         } catch (Throwable $e) {                                 // нет таблиц (миграция 022) или OpenSSL: push недоступен, остальное работает
-            $v = null;
+            Logger::error('push: конфигурация недоступна: ' . $e->getMessage());
         }
-        return Response::ok(['enabled' => $v !== null, 'public_key' => $v['public_key'] ?? null]);
+        if ($v !== null) {
+            return Response::ok(['enabled' => true, 'public_key' => $v['public_key'], 'message' => null]);
+        }
+        // Причину подробно видит только администратор; остальным — общий текст без технических подробностей сервера
+        $message = 'Push-уведомления на сервере ещё не настроены. Обратитесь к администратору.';
+        if (Permissions::can((string) $r->user['role'], 'users.manage')) {
+            try {
+                $message = WebPushService::firstProblem($this->push->diagnose(false)['checks']) ?? 'Push на сервере недоступен по неизвестной причине: нажмите «Проверить push на сервере» в настройках.';
+            } catch (Throwable $e) {
+                $message = 'Push на сервере недоступен: ' . $e->getMessage();
+            }
+        }
+        return Response::ok(['enabled' => false, 'public_key' => null, 'message' => $message]);
+    }
+
+    /** GET /push/diagnose — проверка готовности push (только администратор, право users.manage проверяет Guard). */
+    public function diagnose(Request $r): Response
+    {
+        return Response::ok($this->push->diagnose(true));
     }
 
     public function subscribe(Request $r): Response

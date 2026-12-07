@@ -69,7 +69,7 @@ async function session(browser, role, st, opts) {
       out = { items, total: items.length, page: 1, per_page: 30, unread: st.items.filter(n => !n.read).length, enabled: true };
     } else if (/^\/notifications\/\d+\/read$/.test(p)) { const n = st.items.find(x => x.id === Number(p.split('/')[2])); if (n) n.read = true; out = { unread: st.items.filter(x => !x.read).length }; }
     else if (p === '/notifications/read-all') { st.items.forEach(n => { n.read = true; }); out = { unread: 0 }; }
-    else if (p === '/push/config') out = { enabled: st.pushEnabled !== false, public_key: st.pushEnabled === false ? null : PUSH_KEY };
+    else if (p === '/push/config') out = { enabled: st.pushEnabled !== false, public_key: st.pushEnabled === false ? null : PUSH_KEY, message: st.pushEnabled === false ? (st.pushMessage || null) : null };
     else if (p === '/push/subscribe') out = { subscribed: true };
     else if (p === '/push/unsubscribe') out = { subscribed: false };
     else if (p === '/work-records/pending-count') out = { count: 7 };
@@ -176,11 +176,11 @@ const lastBadge = page => page.evaluate(() => window.__badge[window.__badge.leng
   });
 
   await test('push: сервер без поддержки — понятное сообщение, подписка не создаётся', async () => {
-    const st = { items: mkItems(), pushEnabled: false };
+    const st = { items: mkItems(), pushEnabled: false, pushMessage: 'Таблицы уведомлений в базе данных: Таблиц нет: примените миграцию 022_notifications.sql.' };
     const { ctx, page, errors, calls } = await session(browser, 'director', st, { push: true });
     await page.goto(url + '/#/settings'); await page.waitForSelector('button:has-text("Включить уведомления")');
     await page.click('button:has-text("Включить уведомления")'); await page.waitForSelector('.alert.err');
-    assert.ok((await page.textContent('.alert.err')).includes('не поддерживает push'));
+    assert.ok((await page.textContent('.alert.err')).includes('примените миграцию 022'), 'причина от сервера показана');
     assert.ok(!calls.some(c => c.path === '/push/subscribe'));
     assert.deepStrictEqual(errors, []); await ctx.close();
   });
