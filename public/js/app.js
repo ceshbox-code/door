@@ -193,7 +193,7 @@
   let token = 0;
   /* ---- Самовосстановление при смеси версий файлов (старый index.html или кэш телефона + новые скрипты) ---- */
   const SHELL_V = (() => { try { const m = /[?&]v=(\d+)/.exec((document.currentScript || {}).src || ''); return m ? m[1] : ''; } catch (e) { return ''; } })();
-  const LAZY_VIEWS = { stock: ['stock-logic.js', 'stock.js'], sales: ['stock-logic.js', 'stock.js'], prices: ['stock-logic.js', 'stock.js'], notifications: ['notifications.js'], settings: ['notifications.js', 'settings.js'] };
+  const LAZY_VIEWS = { stock: ['stock-logic.js', 'stock.js'], sales: ['stock-logic.js', 'stock.js'], prices: ['stock-logic.js', 'stock.js'], notifications: ['notifications.js'], settings: ['notifications.js', 'settings.js'], backups: ['backups.js'] };
   function injectScript(src, text) {
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');

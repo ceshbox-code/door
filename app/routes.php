@@ -160,6 +160,12 @@ return static function (Router $router): void {
     // Журнал действий (ТЗ 11.11) — только администратор, только чтение
     $router->get('/api/v1/audit-log', Guard::auth([$audit, 'index'], 'audit.view'));
 
+    // Резервные копии БД: только администратор (owner). Копирование/проверку выполняет хост (backup-worker.sh), не приложение.
+    $backups = new \App\Controllers\BackupController();
+    $router->get('/api/v1/backups',                     Guard::auth([$backups, 'index'],    'backups.manage'));
+    $router->post('/api/v1/backups',                    Guard::auth([$backups, 'store'],    'backups.manage'));
+    $router->get('/api/v1/backups/{name}/download',     Guard::auth([$backups, 'download'], 'backups.manage'));
+
     $router->get('/api/v1/stats/work-types',  Guard::auth([$stat, 'workTypes'], 'stats.view'));
     $router->get('/api/v1/stats/users',       Guard::auth([$stat, 'users'],     'stats.view'));
     $router->get('/api/v1/stats/doors',       Guard::auth([$stat, 'doors'],     'stats.view'));

@@ -18,6 +18,7 @@
     'work-types': { view: 'workTypes', need: ['work_types.manage', 'work_types.view_all'], title: 'Виды работ' },
     rates:       { view: 'rates',     need: ['rates.view', 'rates.manage'], title: 'Расценки' },
     audit:       { view: 'audit',     need: ['audit.view'], title: 'Журнал действий' },
+    backups:     { view: 'backups',   need: ['backups.manage'], title: 'Резервные копии' },
     users:       { view: 'users',     need: ['users.manage'], title: 'Пользователи' },
     stock:       { view: 'stock',     need: ['stock.view'], title: 'Склад' },
     sales:       { view: 'sales',     need: ['sales.view_all', 'sales.create'], title: 'Продажи' },
@@ -44,7 +45,7 @@
     },
     owner: {
       label: 'Администратор', theme: 'owner',
-      groups: [{ title: '', items: ['home', 'works', 'stock', 'sales', 'finance', 'reports', 'work-types', 'rates', 'audit', 'users', 'settings'] }],
+      groups: [{ title: '', items: ['home', 'works', 'stock', 'sales', 'finance', 'reports', 'work-types', 'rates', 'audit', 'backups', 'users', 'settings'] }],
       reachable: ['doors', 'executors', 'notifications'],
       titles: {}, bottomNav: null,
     },

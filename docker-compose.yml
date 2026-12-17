@@ -39,6 +39,10 @@ services:
       - "${HTTP_PORT:-8088}:80"
     volumes:
       - ${DATA_DIR:-./data}/storage:/var/www/html/storage
+      # Резервные копии БД: ТОЛЬКО ЧТЕНИЕ (список и скачивание в веб-интерфейсе администратора)
+      - ${BACKUPS_DIR:-./backups}/db:/backups:ro
+      # Очередь заявок «создать копию / проверить восстановление» (пустые файлы; выполняет хост)
+      - ${BACKUPS_DIR:-./backups}/requests:/backup-requests
     networks: [door-net]
 
 networks:

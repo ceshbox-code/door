@@ -15,9 +15,10 @@
     'adjustment.create': 'Финансовая корректировка',
     'user.create': 'Создан пользователь', 'user.update': 'Изменён пользователь', 'user.activate': 'Включён пользователь', 'user.deactivate': 'Отключён пользователь',
     'report.export': 'Экспорт отчёта',
+    'backup.requested': 'Запрошено создание резервной копии', 'backup.restore_test_requested': 'Запрошена проверка восстановления БД', 'backup.downloaded': 'Скачана резервная копия БД',
   };
   const ENTITIES = { user: 'пользователь', door: 'дверь', work_record: 'работа', work_type: 'вид работы', rate: 'расценка', payroll_run: 'расчёт',
-    payment: 'выплата', financial_adjustment: 'корректировка', photo: 'фото' };
+    payment: 'выплата', financial_adjustment: 'корректировка', photo: 'фото', backup: 'резервная копия' };
 
   const actionName = a => ACTIONS[a] || a;
   const objName = r => r.entity_id === null ? (ENTITIES[r.entity_type] || r.entity_type) : (ENTITIES[r.entity_type] || r.entity_type) + ' №' + r.entity_id;

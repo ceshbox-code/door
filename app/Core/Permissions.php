@@ -16,7 +16,7 @@ final class Permissions
         'doors.lookup', 'doors.view', 'doors.create', 'doors.grade',
         'photos.view', 'photos.delete',
         'finance.view_own', 'finance.view_all', 'finance.manage',
-        'stats.view', 'reports.export', 'audit.view', 'settings.manage',
+        'stats.view', 'reports.export', 'audit.view', 'settings.manage', 'backups.manage',
         'stock.view', 'prices.propose', 'prices.approve', 'sales.create', 'sales.void', 'sales.view_all',
     ];
 

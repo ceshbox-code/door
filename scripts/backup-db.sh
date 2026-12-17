@@ -6,8 +6,7 @@ set -o pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/door-backup-lib.sh"
 
 PREFIX="${BACKUP_PREFIX:-door_db}"
-mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR"
-umask 077
+prepare_backup_dir || { echo "Не удалось подготовить каталог $BACKUP_DIR" >&2; exit 1; }
 
 if [ -d "$BACKUP_DIR/.restore.lock" ] && [ -z "$BACKUP_FROM_RESTORE" ]; then
   die "Выполняется восстановление БД — копирование пропущено"
@@ -56,5 +55,10 @@ if [ "$PREFIX" = "door_db" ]; then
       fi
     done
   fi
+fi
+# Копия на сетевой диск (если настроено). Сбой НЕ отменяет уже созданную и проверенную локальную копию:
+# код возврата 3 = «локальная копия создана, на сетевой диск не записана».
+if [ "$PREFIX" = "door_db" ] && [ "$REMOTE_ENABLED" = 1 ]; then
+  remote_run || { log WARN "Локальная копия создана, но копирование на сетевой диск не удалось"; exit 3; }
 fi
 exit 0
