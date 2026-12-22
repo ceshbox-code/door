@@ -12,7 +12,22 @@ use PDO;
  */
 final class Migrator
 {
-    public function __construct(private PDO $pdo, private string $dir) {}
+    /** $prefix добавляется к имени файла в schema_migrations (для модулей: «имя_модуля/»), чтобы имена разных модулей не пересекались. */
+    public function __construct(private PDO $pdo, private string $dir, private string $prefix = '') {}
+
+    /** @return string[] имена (с префиксом) ещё не применённых файлов; не изменяет базу */
+    public function pending(): array
+    {
+        $files = glob($this->dir . '/*.sql') ?: [];
+        sort($files, SORT_STRING);
+        $names = array_map(fn(string $f): string => $this->prefix . basename($f), $files);
+        try {
+            $done = $this->pdo->query('SELECT filename FROM schema_migrations')->fetchAll(PDO::FETCH_COLUMN);
+        } catch (\PDOException $e) {
+            $done = [];                                            // таблицы учёта миграций ещё нет — применять нужно всё
+        }
+        return array_values(array_diff($names, $done));
+    }
 
     /** @return string[] применённые в этом запуске файлы */
     public function run(): array
@@ -28,7 +43,7 @@ final class Migrator
 
         $applied = [];
         foreach ($files as $file) {
-            $name = basename($file);
+            $name = $this->prefix . basename($file);
             if (in_array($name, $done, true)) {
                 continue;
             }

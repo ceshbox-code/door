@@ -10,7 +10,7 @@ use App\Helpers\Dates;
 use App\Helpers\Input;
 use App\Models\Photo;
 use App\Repositories\PhotoRepository;
-use App\Repositories\StockRepository;
+use App\Repositories\DoorStockRepository;
 use App\Repositories\WorkRecordRepository;
 use App\Validators\WorkRecordValidator;
 use Throwable;
@@ -66,7 +66,7 @@ final class PhotoService
             return true;
         }
         return Permissions::can($actor['role'], 'stock.view')
-            && (new StockRepository())->photoOnSmallWarehouse((int) $photo['id']);
+            && (new DoorStockRepository())->photoOnSmallWarehouse((int) $photo['id']);
     }
 
     /** Фотографии работы (права как на просмотр самой работы; чужую запись исполнителю не раскрываем). */

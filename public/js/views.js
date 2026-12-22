@@ -217,7 +217,12 @@
   function homeStock(ctx, root) {
     root.appendChild(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Склад и продажи'),
       h('p', { class: 'muted' }, 'Выберите раздел.'),
-      h('div', { class: 'row' }, h('a', { class: 'btn big', href: '#/stock' }, '📦 Малый склад'), h('a', { class: 'btn big secondary', href: '#/sales' }, '💳 Мои продажи'))));
+      // кнопки только для включённых разделов (модуль «Склад и продажи» может быть выключен)
+      (Roles.canOpen(ctx.role, ctx.permissions, 'stock') || Roles.canOpen(ctx.role, ctx.permissions, 'sales'))
+        ? h('div', { class: 'row' },
+          Roles.canOpen(ctx.role, ctx.permissions, 'stock') ? h('a', { class: 'btn big', href: '#/stock' }, '📦 Малый склад') : null,
+          Roles.canOpen(ctx.role, ctx.permissions, 'sales') ? h('a', { class: 'btn big secondary', href: '#/sales' }, '💳 Мои продажи') : null)
+        : h('p', { class: 'muted' }, 'Разделы склада и продаж сейчас недоступны.')));
   }
 
   async function homeStats(ctx, root) {

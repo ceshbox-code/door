@@ -19,7 +19,8 @@ final class AuditService
         ?array $old = null, ?array $new = null, ?string $reason = null, ?string $ip = null
     ): void {
         $this->repo->insert($userId, $action, $entityType, $entityId, $old, $new, $reason, $ip);
-        // ТЗ 2.3: уведомления строятся из событий аудита (в той же транзакции); метод не бросает исключений, основную операцию не прерывает
-        \App\Services\NotificationService::fromAudit($userId, $action, $entityType, $entityId, $new, $reason);
+        // Событие аудита получают включённые модули (например, «Уведомления», ТЗ 2.3) в той же транзакции.
+        // Если подписчиков нет (модуль выключен или удалён) или слушатель упал, запись аудита и основная операция не страдают.
+        \App\Core\Events::dispatch('audit.logged', [$userId, $action, $entityType, $entityId, $new, $reason]);
     }
 }

@@ -1,0 +1,15 @@
+{
+  "name": "backups",
+  "title": "Резервные копии",
+  "version": "1.0.0",
+  "description": "Список резервных копий БД, запуск копирования и проверки восстановления, скачивание копий (только администратор).",
+  "ui": {
+    "scripts": ["backups.js"],
+    "routes": [
+      { "path": "backups", "view": "backups", "need": ["backups.manage"], "title": "Резервные копии" }
+    ],
+    "menu": [
+      { "role": "owner", "path": "backups", "after": "audit" }
+    ]
+  }
+}

@@ -81,20 +81,6 @@ return static function (Router $router): void {
     $router->get('/api/v1/doors/{id}/history',        Guard::auth([$doors, 'history'],  'doors.view'));
     $router->post('/api/v1/doors/{id}/grade',         Guard::auth([new \App\Controllers\DoorGradeController(), 'set'], 'doors.grade'));
 
-    // ТЗ 2.2: склад, цены и продажи (23.10). Менеджер получает только stock.view / prices.propose / sales.*
-    $stock = new \App\Controllers\StockController();
-    $prices = new \App\Controllers\PriceController();
-    $sales = new \App\Controllers\SaleController();
-    $router->get('/api/v1/stock',                     Guard::auth([$stock, 'index'],  'stock.view'));
-    $router->get('/api/v1/stock/doors/{id}',          Guard::auth([$stock, 'show'],   'stock.view'));
-    $router->get('/api/v1/prices',                    Guard::auth([$prices, 'index'], 'stock.view'));
-    $router->get('/api/v1/prices/pending-count',      Guard::auth([$prices, 'pendingCount'], 'prices.approve'));
-    $router->post('/api/v1/prices',                   Guard::auth([$prices, 'store'], 'prices.propose'));
-    $router->post('/api/v1/prices/{id}/approve',      Guard::auth([$prices, 'approve'], 'prices.approve'));
-    $router->post('/api/v1/prices/{id}/reject',       Guard::auth([$prices, 'reject'],  'prices.approve'));
-    $router->get('/api/v1/sales',                     Guard::auth([$sales, 'index'],  ['sales.view_all', 'sales.create']));
-    $router->post('/api/v1/sales',                    Guard::auth([$sales, 'store'],  'sales.create'));
-    $router->post('/api/v1/sales/{id}/void',          Guard::auth([$sales, 'void'],   'sales.void'));
 
     // 12.4 Виды работ
     $router->get('/api/v1/work-types',                Guard::auth([$types, 'index'],      'work_types.view'));
@@ -160,12 +146,6 @@ return static function (Router $router): void {
     // Журнал действий (ТЗ 11.11) — только администратор, только чтение
     $router->get('/api/v1/audit-log', Guard::auth([$audit, 'index'], 'audit.view'));
 
-    // Резервные копии БД: только администратор (owner). Копирование/проверку выполняет хост (backup-worker.sh), не приложение.
-    $backups = new \App\Controllers\BackupController();
-    $router->get('/api/v1/backups',                     Guard::auth([$backups, 'index'],    'backups.manage'));
-    $router->post('/api/v1/backups',                    Guard::auth([$backups, 'store'],    'backups.manage'));
-    $router->get('/api/v1/backups/{name}/download',     Guard::auth([$backups, 'download'], 'backups.manage'));
-
     $router->get('/api/v1/stats/work-types',  Guard::auth([$stat, 'workTypes'], 'stats.view'));
     $router->get('/api/v1/stats/users',       Guard::auth([$stat, 'users'],     'stats.view'));
     $router->get('/api/v1/stats/doors',       Guard::auth([$stat, 'doors'],     'stats.view'));
@@ -176,21 +156,26 @@ return static function (Router $router): void {
     $router->get('/api/v1/export/pdf/finance',      Guard::auth([$exp, 'finance'],    'reports.export'));
     $router->get('/api/v1/export/pdf/photos',       Guard::auth([$exp, 'photos'],     'reports.export'));
     $router->get('/api/v1/export/pdf/sales',       Guard::auth([$exp, 'sales'],      'reports.export'));
-    $router->get('/api/v1/stats/warehouse',        Guard::auth([new \App\Controllers\WarehouseStatsController(), 'summary'],  'sales.view_all'));
-    $router->get('/api/v1/sales/managers',         Guard::auth([new \App\Controllers\WarehouseStatsController(), 'managers'], 'sales.view_all'));
-    // ТЗ 2.3: уведомления текущего пользователя и подписка устройства на push (доступны любому вошедшему)
-    $notif = new \App\Controllers\NotificationController();
-    $pushc = new \App\Controllers\PushController();
-    $router->get('/api/v1/notifications',                  Guard::auth([$notif, 'index']));
-    $router->get('/api/v1/notifications/unread-count',     Guard::auth([$notif, 'unreadCount']));
-    $router->post('/api/v1/notifications/read-all',        Guard::auth([$notif, 'readAll']));
-    $router->post('/api/v1/notifications/test',            Guard::auth([$notif, 'test'], 'users.manage'));
-    $router->post('/api/v1/notifications/{id}/read',       Guard::auth([$notif, 'read']));
-    $router->get('/api/v1/push/config',                    Guard::auth([$pushc, 'config']));
-    $router->get('/api/v1/push/diagnose',                  Guard::auth([$pushc, 'diagnose'], 'users.manage'));
-    $router->post('/api/v1/push/subscribe',                Guard::auth([$pushc, 'subscribe']));
-    $router->post('/api/v1/push/unsubscribe',              Guard::auth([$pushc, 'unsubscribe']));
     $router->get('/api/v1/export/pdf/payroll/{id}', Guard::auth([$exp, 'payslip'],    ['reports.export', 'finance.view_own']));
     $router->get('/api/v1/export/csv',              Guard::auth([$exp, 'csv'],        'reports.export'));
     $router->get('/api/v1/export/xlsx',             Guard::auth([$exp, 'xlsx'],       'reports.export'));
+
+    // Модули (папки modules/ и modules-ext/): управление — только администратор; список активных и файлы интерфейса — любому вошедшему.
+    // Резервные копии (/api/v1/backups…) и уведомления (/api/v1/notifications…, /api/v1/push…) принадлежат модулям
+    // modules/backups и modules/notifications; склад, цены и продажи (/api/v1/stock…, /api/v1/prices…, /api/v1/sales…) — модулю modules/warehouse.
+    $mods = new \App\Controllers\ModuleController();
+    $router->get('/api/v1/modules',                          Guard::auth([$mods, 'index'],   'modules.manage'));
+    $router->get('/api/v1/modules/active',                   Guard::auth([$mods, 'active']));
+    $router->post('/api/v1/modules/{name}/enable',           Guard::auth([$mods, 'enable'],  'modules.manage'));
+    $router->post('/api/v1/modules/{name}/disable',          Guard::auth([$mods, 'disable'], 'modules.manage'));
+    $router->get('/api/v1/modules/{name}/assets/{file}',     Guard::auth([$mods, 'asset']));
+
+    // Маршруты включённых модулей. Сбой модульной системы не должен останавливать ядро: ошибка только пишется в журнал.
+    try {
+        $registry = \App\Core\ModuleRegistry::boot();
+        $registry->registerRoutes($router);
+        $registry->registerEvents();                         // подписки модулей на события ядра (например, audit.logged)
+    } catch (\Throwable $e) {
+        Logger::error('Модули: не удалось зарегистрировать маршруты: ' . $e->getMessage());
+    }
 };

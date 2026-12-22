@@ -1,0 +1,17 @@
+{
+  "name": "notifications",
+  "title": "Уведомления",
+  "version": "1.0.0",
+  "description": "Уведомления пользователей из событий аудита, колокольчик в шапке, push на устройства и число на значке приложения.",
+  "api_prefixes": ["push"],
+  "events": {
+    "audit.logged": ["Modules\\Notifications\\NotificationService::fromAudit"]
+  },
+  "ui": {
+    "scripts": ["notifications.js"],
+    "routes": [
+      { "path": "notifications", "view": "notifications", "need": [], "title": "Уведомления",
+        "reachable": ["owner", "master", "director", "manager"] }
+    ]
+  }
+}

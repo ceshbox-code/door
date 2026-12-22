@@ -66,7 +66,22 @@
     }).catch(() => { /* см. комментарий выше */ });
   }
 
-  function start(session, opts) {
+  /* ---- Модули ----
+     Сервер сообщает, какие модули включены. Скрипт каждого модуля грузится отдельно: если он не загрузился, из меню
+     убирается только этот модуль (администратору показывается сообщение), остальное приложение работает. */
+  async function loadModules() {
+    let list;
+    try { list = (await Api.get('/modules/active')).modules || []; } catch (e) { return; }     // нет связи или старый сервер: ядро работает без модулей
+    const failed = [];
+    for (const m of list) {
+      Roles.extend(m);
+      try { for (const src of m.scripts || []) await injectScript(src); }
+      catch (e) { Roles.remove(m.name); failed.push(m.title || m.name); }
+    }
+    if (failed.length && ctx.role === 'owner') setTimeout(() => flash('Не загрузились модули: ' + failed.join(', ')), 500);
+  }
+
+  async function start(session, opts) {
     Api.state.csrf = session.csrf_token;
     ctx.user = session.user; ctx.permissions = session.permissions; ctx.role = session.user.role;
     ctx.offline = !!(opts && opts.offline);                  // запуск без связи по сохранённому профилю
@@ -75,6 +90,7 @@
     document.body.classList.add('authed');
     document.body.classList.remove('role-owner', 'role-master', 'role-director', 'role-manager', 'has-bottomnav');
     document.body.classList.add('role-' + ctx.role);
+    if (!ctx.offline) await loadModules();                   // экраны и меню включённых модулей; сбой модуля ядро не останавливает
     if (!location.hash || location.hash === '#/') location.hash = '#/home';
     shell(); route(); updateNetbar();
     if (!ctx.offline) trySync();
@@ -185,7 +201,8 @@
       h('header', { class: 'topbar' },
         h('button', { class: 'burger', 'aria-label': 'Меню', onclick: () => { menu.classList.add('open'); scrim.classList.remove('hidden'); } }, '☰'),
         title, h('span', { class: 'badge' }, profile().label),
-        h('a', { class: 'bell', href: '#/notifications', 'aria-label': 'Уведомления', title: 'Уведомления' }, '🔔'),
+        // колокольчик есть только при включённом модуле «Уведомления»
+        Roles.canOpen(ctx.role, ctx.permissions, 'notifications') ? h('a', { class: 'bell', href: '#/notifications', 'aria-label': 'Уведомления', title: 'Уведомления' }, '🔔') : null,
         bottom ? h('button', { class: 'logout', onclick: logout }, 'Выйти') : null),
       netbar, scrim, menu, main, bottom);
   }
@@ -193,7 +210,7 @@
   let token = 0;
   /* ---- Самовосстановление при смеси версий файлов (старый index.html или кэш телефона + новые скрипты) ---- */
   const SHELL_V = (() => { try { const m = /[?&]v=(\d+)/.exec((document.currentScript || {}).src || ''); return m ? m[1] : ''; } catch (e) { return ''; } })();
-  const LAZY_VIEWS = { stock: ['stock-logic.js', 'stock.js'], sales: ['stock-logic.js', 'stock.js'], prices: ['stock-logic.js', 'stock.js'], notifications: ['notifications.js'], settings: ['notifications.js', 'settings.js'], backups: ['backups.js'] };
+  const LAZY_VIEWS = { settings: ['settings.js'] };
   function injectScript(src, text) {
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');

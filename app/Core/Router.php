@@ -19,6 +19,12 @@ final class Router
     public function put(string $pattern, callable $handler): void   { $this->add('PUT', $pattern, $handler); }
     public function delete(string $pattern, callable $handler): void { $this->add('DELETE', $pattern, $handler); }
 
+    /** @return array<int, array{0:string,1:string,2:callable}> зарегистрированные маршруты (метод, шаблон, обработчик) */
+    public function routes(): array
+    {
+        return $this->routes;
+    }
+
     public function dispatch(Request $request): Response
     {
         $pathMatched = false;

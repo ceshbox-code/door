@@ -43,6 +43,9 @@ services:
       - ${BACKUPS_DIR:-./backups}/db:/backups:ro
       # Очередь заявок «создать копию / проверить восстановление» (пустые файлы; выполняет хост)
       - ${BACKUPS_DIR:-./backups}/requests:/backup-requests
+      # Добавленные модули (папки с module.json): ТОЛЬКО ЧТЕНИЕ. Копируются администратором сервера, подключаются в веб-интерфейсе.
+      # Встроенные модули входят в образ (папка modules/).
+      - ${MODULES_DIR:-./modules-ext}:/var/www/html/modules-ext:ro
     networks: [door-net]
 
 networks:

@@ -1,0 +1,32 @@
+{
+  "name": "warehouse",
+  "title": "Склад и продажи",
+  "version": "1.0.0",
+  "description": "Малый склад, утверждение цен, продажи менеджеров и сводка по складу. Состояние двери и отчёты остаются в ядре.",
+  "api_prefixes": ["stock", "prices", "sales"],
+  "ui": {
+    "scripts": ["stock.js"],
+    "routes": [
+      { "path": "stock",  "view": "stock",  "need": ["stock.view"], "title": "Склад" },
+      { "path": "sales",  "view": "sales",  "need": ["sales.view_all", "sales.create"], "title": "Продажи" },
+      { "path": "prices", "view": "prices", "need": ["prices.approve"], "title": "Утверждение цен" }
+    ],
+    "menu": [
+      { "role": "director", "path": "prices", "after": "review" },
+      { "role": "director", "path": "stock",  "after": "works" },
+      { "role": "director", "path": "sales",  "after": "stock" },
+      { "role": "owner",    "path": "stock",  "after": "works" },
+      { "role": "owner",    "path": "sales",  "after": "stock" },
+      { "role": "manager",  "path": "stock",  "after": "home" },
+      { "role": "manager",  "path": "sales",  "after": "stock" }
+    ],
+    "titles": [
+      { "role": "manager", "path": "stock", "title": "Малый склад" },
+      { "role": "manager", "path": "sales", "title": "Мои продажи" }
+    ],
+    "bottom_nav": [
+      { "role": "manager", "path": "stock", "label": "Склад",   "after": "home" },
+      { "role": "manager", "path": "sales", "label": "Продажи", "after": "stock" }
+    ]
+  }
+}

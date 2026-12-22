@@ -63,4 +63,17 @@ final class DoorStockRepository
         $st->execute([$workTypeId]);
         return (int) $st->fetchColumn() === 1;
     }
+
+    /** Фотография принадлежит действующей работе по двери, которая сейчас на малом складе (доступ менеджера, ТЗ 23.10). */
+    public function photoOnSmallWarehouse(int $photoId): bool
+    {
+        $st = Database::pdo()->prepare(
+            "SELECT 1 FROM photos p
+             JOIN work_records wr ON wr.id = p.work_record_id
+             JOIN doors d ON d.id = wr.door_id
+             WHERE p.id = ? AND p.deleted_at IS NULL AND wr.voided_at IS NULL AND d.location = 'small_warehouse'"
+        );
+        $st->execute([$photoId]);
+        return (bool) $st->fetchColumn();
+    }
 }

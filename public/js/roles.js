@@ -18,12 +18,8 @@
     'work-types': { view: 'workTypes', need: ['work_types.manage', 'work_types.view_all'], title: 'Виды работ' },
     rates:       { view: 'rates',     need: ['rates.view', 'rates.manage'], title: 'Расценки' },
     audit:       { view: 'audit',     need: ['audit.view'], title: 'Журнал действий' },
-    backups:     { view: 'backups',   need: ['backups.manage'], title: 'Резервные копии' },
     users:       { view: 'users',     need: ['users.manage'], title: 'Пользователи' },
-    stock:       { view: 'stock',     need: ['stock.view'], title: 'Склад' },
-    sales:       { view: 'sales',     need: ['sales.view_all', 'sales.create'], title: 'Продажи' },
-    prices:      { view: 'prices',    need: ['prices.approve'], title: 'Утверждение цен' },
-    notifications: { view: 'notifications', need: [], title: 'Уведомления' },   // для всех вошедших; открывается колокольчиком в шапке
+    modules:     { view: 'modules',   need: ['modules.manage'], title: 'Модули' },
     settings:    { view: 'settings', need: [], title: 'Настройки' },             // для всех вошедших: вход, уведомления, приложение
   };
 
@@ -33,30 +29,30 @@
     master: {
       label: 'Мастер', theme: 'master',
       groups: [{ title: '', items: ['home', 'register', 'works', 'finance', 'settings'] }],
-      reachable: ['doors', 'notifications'],
+      reachable: ['doors'],
       titles: {},
       bottomNav: { home: 'Главная', register: 'Работа', works: 'Работы', finance: 'Начисления', settings: 'Настройки' },
     },
     director: {
       label: 'Директор', theme: 'director',
-      groups: [{ title: '', items: ['home', 'review', 'prices', 'works', 'stock', 'sales', 'finance', 'reports', 'rates', 'work-types', 'settings'] }],
-      reachable: ['doors', 'executors', 'notifications'],
+      groups: [{ title: '', items: ['home', 'review', 'works', 'finance', 'reports', 'rates', 'work-types', 'settings'] }],
+      reachable: ['doors', 'executors'],
       titles: {}, bottomNav: null,
     },
     owner: {
       label: 'Администратор', theme: 'owner',
-      groups: [{ title: '', items: ['home', 'works', 'stock', 'sales', 'finance', 'reports', 'work-types', 'rates', 'audit', 'backups', 'users', 'settings'] }],
-      reachable: ['doors', 'executors', 'notifications'],
+      groups: [{ title: '', items: ['home', 'works', 'finance', 'reports', 'work-types', 'rates', 'audit', 'users', 'modules', 'settings'] }],
+      reachable: ['doors', 'executors'],
       titles: {}, bottomNav: null,
     },
     // Менеджер (ТЗ 2.2, 23.5): склад и продажи. Экраны «Малый склад» и «Мои продажи» добавляются на этапе 4;
     // сейчас доступна только главная. Двери, работы и финансы менеджеру недоступны.
     manager: {
       label: 'Менеджер', theme: 'manager',
-      groups: [{ title: '', items: ['home', 'stock', 'sales', 'settings'] }],
-      reachable: ['notifications'],
-      titles: { stock: 'Малый склад', sales: 'Мои продажи' },
-      bottomNav: { home: 'Главная', stock: 'Склад', sales: 'Продажи', settings: 'Настройки' },
+      groups: [{ title: '', items: ['home', 'settings'] }],
+      reachable: [],
+      titles: {},
+      bottomNav: { home: 'Главная', settings: 'Настройки' },
     },
   };
 
@@ -87,6 +83,69 @@
   /** Куда перенаправить при запрещённом адресе: тот же раздел без подпути, если он разрешён, иначе главная. */
   function fallback(role, perms, path) { return canOpen(role, perms, path, '') ? path : 'home'; }
 
-  const api = { ROUTES, PROFILES, profile, canOpen, titleFor, menuFor, bottomNav, fallback };
+  /* ---- Модули (папки modules/ и modules-ext/ на сервере) ----
+     Включённый модуль добавляет свои экраны и пункты меню. Права по-прежнему проверяет сервер; здесь модуль может
+     только ДОБАВИТЬ новые адреса: экран ядра заменить нельзя. Отключённый модуль в меню и маршрутах не появляется. */
+  const PATH_RE = /^[a-z][a-z0-9-]{1,40}$/;
+  const VIEW_RE = /^[A-Za-z][A-Za-z0-9_]{0,40}$/;
+  const moduleOf = {};      // path -> имя модуля, добавившего экран
+
+  /** @param m {name, routes:[{path,view,need,title}], menu:[{role,path,after}]} — описание из /modules/active */
+  function extend(m) {
+    if (!m || typeof m.name !== 'string') return [];
+    const added = [];
+    (Array.isArray(m.routes) ? m.routes : []).forEach(r => {
+      if (!r || !PATH_RE.test(r.path || '') || !VIEW_RE.test(r.view || '')) return;
+      if (ROUTES[r.path] && moduleOf[r.path] !== m.name) return;          // экраны ядра и других модулей не перекрываем
+      ROUTES[r.path] = { view: r.view, need: Array.isArray(r.need) ? r.need.filter(x => typeof x === 'string') : [], title: String(r.title || r.path) };
+      moduleOf[r.path] = m.name;
+      added.push(r.path);
+      // reachable: роли, которым экран открывается по ссылке (не из меню), например колокольчик «Уведомления»
+      (Array.isArray(r.reachable) ? r.reachable : []).forEach(role => {
+        const pr = PROFILES[role];
+        if (pr && !pr.reachable.includes(r.path)) pr.reachable.push(r.path);
+      });
+    });
+    (Array.isArray(m.menu) ? m.menu : []).forEach(it => {
+      if (!it || !PROFILES[it.role] || moduleOf[it.path] !== m.name) return;
+      const group = PROFILES[it.role].groups[0];
+      if (!group || group.items.includes(it.path)) return;
+      const i = it.after ? group.items.indexOf(it.after) : -1;
+      if (i >= 0) group.items.splice(i + 1, 0, it.path);
+      else { const j = group.items.indexOf('settings'); if (j >= 0) group.items.splice(j, 0, it.path); else group.items.push(it.path); }
+    });
+    // titles: другое название пункта для роли (у менеджера «Склад» называется «Малый склад»)
+    (Array.isArray(m.titles) ? m.titles : []).forEach(t => {
+      if (t && PROFILES[t.role] && moduleOf[t.path] === m.name && typeof t.title === 'string') PROFILES[t.role].titles[t.path] = t.title;
+    });
+    // bottom_nav: пункт нижней панели смартфона (только у ролей, у которых она есть)
+    (Array.isArray(m.bottom_nav) ? m.bottom_nav : []).forEach(b => {
+      const pr = b && PROFILES[b.role];
+      if (!pr || !pr.bottomNav || moduleOf[b.path] !== m.name || typeof b.label !== 'string' || pr.bottomNav[b.path] !== undefined) return;
+      const out = {}; let placed = false;
+      Object.keys(pr.bottomNav).forEach(k => {
+        if (!placed && !b.after && k === 'settings') { out[b.path] = b.label; placed = true; }
+        out[k] = pr.bottomNav[k];
+        if (!placed && b.after && k === b.after) { out[b.path] = b.label; placed = true; }
+      });
+      if (!placed) out[b.path] = b.label;
+      pr.bottomNav = out;
+    });
+    return added;
+  }
+  /** Убирает экраны и пункты меню модуля (модуль не загрузился). */
+  function remove(name) {
+    Object.keys(moduleOf).filter(p => moduleOf[p] === name).forEach(p => {
+      delete ROUTES[p]; delete moduleOf[p];
+      Object.keys(PROFILES).forEach(role => PROFILES[role].groups.forEach(g => { g.items = g.items.filter(x => x !== p); }));
+      Object.keys(PROFILES).forEach(role => {
+        PROFILES[role].reachable = PROFILES[role].reachable.filter(x => x !== p);
+        delete PROFILES[role].titles[p];
+        if (PROFILES[role].bottomNav) delete PROFILES[role].bottomNav[p];
+      });
+    });
+  }
+
+  const api = { ROUTES, PROFILES, profile, canOpen, titleFor, menuFor, bottomNav, fallback, extend, remove };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Roles = api;
 })(typeof window !== 'undefined' ? window : globalThis);
