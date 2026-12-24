@@ -39,6 +39,20 @@ final class ExportController extends BaseController
         return $this->pdf($r, 'production', $d, ReportHtml::production($d), 'P', ['filters' => ReportFilters::describe($f)]);
     }
 
+    /** PDF «Отчёт по мастерам»: только работы, назначенные вошедшему менеджеру, без расценок и сумм (ТЗ 2.3). */
+    public function masters(Request $r): Response
+    {
+        $f = ReportFilters::fromQuery($r->query);
+        $status = isset($r->query['review_status']) && is_string($r->query['review_status']) && $r->query['review_status'] !== ''
+            ? $r->query['review_status'] : 'all';
+        if (!in_array($status, ['pending', 'accepted', 'rejected', 'all'], true)) {
+            throw new ApiException('VALIDATION_ERROR', 'Проверьте введённые данные', 422, ['review_status' => 'pending, accepted, rejected или all']);
+        }
+        $d = $this->reports->masters($f, $r->user, $status);
+        return $this->pdf($r, 'masters', $d, ReportHtml::masters($d), 'P',
+            ['filters' => ReportFilters::describe($f), 'review_status' => $status, 'records' => count($d['items'])]);
+    }
+
     /** PDF «Продажи» (ТЗ 2.2, 23.12): период, качество, менеджер, статус. */
     public function sales(Request $r): Response
     {

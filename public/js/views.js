@@ -27,21 +27,23 @@
     modal(close => {
       const kv = h('dl', { class: 'kv' },
         h('dt', {}, 'Вид работы'), h('dd', {}, rec.work_type.name),
-        h('dt', {}, 'Дверь'), h('dd', {}, rec.door ? h('a', { href: '#/doors/' + rec.door.number, onclick: close }, rec.door.number) : '—'),
+        h('dt', {}, 'Дверь'), h('dd', {}, !rec.door ? '—' : can(ctx, 'doors.view') || can(ctx, 'doors.lookup') ? h('a', { href: '#/doors/' + rec.door.number, onclick: close }, rec.door.number) : rec.door.number),
         h('dt', {}, 'Исполнитель'), h('dd', {}, rec.user.full_name),
         h('dt', {}, 'Количество'), h('dd', {}, qty(rec.quantity) + ' ' + rec.unit),
         rec.door_grade ? [h('dt', {}, 'Качество двери'), h('dd', {}, GRADE_NAMES[rec.door_grade] || rec.door_grade)] : null,
-        h('dt', {}, 'Расценка'), h('dd', { class: 'money' }, money(rec.unit_price)),
-        h('dt', {}, 'Начислено'), h('dd', { class: 'money' }, money(rec.total_amount)),
+        rec.total_amount === null ? null : [h('dt', {}, 'Расценка'), h('dd', { class: 'money' }, money(rec.unit_price)),
+          h('dt', {}, 'Начислено'), h('dd', { class: 'money' }, money(rec.total_amount))],
         h('dt', {}, 'Выполнено'), h('dd', {}, dt(rec.completed_at)),
         h('dt', {}, 'Зарегистрировано'), h('dd', {}, dt(rec.created_at) + ' · ' + rec.created_by.full_name),
         rec.comment ? [h('dt', {}, 'Комментарий'), h('dd', {}, rec.comment)] : null,
         h('dt', {}, 'Приёмка'), h('dd', {}, reviewTag(rec)),
+        rec.review && rec.review.status === 'pending' ? [h('dt', {}, 'Принимает'), h('dd', {}, acceptorText(rec))] : null,
         rec.review && rec.review.reviewed_by ? [h('dt', {}, 'Решение'), h('dd', {}, dt(rec.review.reviewed_at) + ' · ' + rec.review.reviewed_by.full_name)] : null,
         rec.review && rec.review.reject_reason ? [h('dt', {}, 'Причина отказа'), h('dd', {}, rec.review.reject_reason)] : null,
         rec.status === 'voided' ? [h('dt', {}, 'Аннулировано'), h('dd', {}, dt(rec.voided_at) + (rec.voided_by ? ' · ' + rec.voided_by.full_name : '') + ' — ' + (rec.void_reason || ''))] : null);
       const actions = h('div', { class: 'row', style: 'margin-top:1rem' });
-      const reviewable = can(ctx, 'work.review') && rec.status === 'active' && rec.review && rec.review.status === 'pending';
+      const mayReview = can(ctx, 'work.review') || (can(ctx, 'work.review_assigned') && !!(rec.review && rec.review.manager) && rec.review.manager.id === ctx.user.id);
+      const reviewable = mayReview && rec.status === 'active' && rec.review && rec.review.status === 'pending';
       if (reviewable) {
         const acc = h('button', { class: 'btn', onclick: async () => {
           acc.disabled = true;
@@ -59,7 +61,7 @@
       }
       actions.appendChild(h('button', { class: 'btn secondary', onclick: close }, 'Закрыть'));
       return [h('h1', {}, 'Работа №' + rec.id, ' ', reviewTag(rec)),
-        kv, reviewable && rec.door_grade ? h('p', { class: 'muted' }, 'Качество будет записано в дверь после приёмки. Изменить его можно в карточке двери (кнопка «Изменить качество»).') : null,
+        kv, reviewable && rec.door_grade ? h('p', { class: 'muted' }, can(ctx, 'doors.grade') ? 'Качество будет записано в дверь после приёмки. Изменить его можно в карточке двери (кнопка «Изменить качество»).' : 'Качество будет записано в дверь после приёмки. Если оценка неверна, не принимайте работу и разрешите исправление: мастер изменит качество.') : null,
         h('h2', {}, 'Фотографии'), photoGallery(rec.id), actions];
     });
   }
@@ -92,7 +94,7 @@
   const canFixOwn = (ctx, rec) => can(ctx, 'work.register') && rec.status === 'active' && rec.review && rec.review.status === 'rejected'
     && rec.review.can_fix === true && rec.user.id === ctx.user.id;
 
-  /** Директор отклоняет работу: причина обязательна, решение «можно исправить» выбирается явно. */
+  /** Принимающий отклоняет работу: причина обязательна, решение «можно исправить» выбирается явно. */
   function rejectDialog(rec, done) {
     modal(close => {
       const reason = h('textarea', { placeholder: 'Причина (обязательно) — её увидит мастер' });
@@ -126,12 +128,22 @@
       const gradeSel = h('select', {}, h('option', { value: '' }, rec.door_grade ? 'Оставить: ' + (GRADE_NAMES[rec.door_grade] || rec.door_grade) : 'Выберите качество…'), Object.entries(GRADE_NAMES).map(([v, l]) => h('option', { value: v }, l)));
       const gradeBox = h('div', { class: 'hidden' }, h('label', {}, 'Качество двери'), gradeSel);
       loadTypes(false).then(ts => { const t = ts.find(x => x.id === rec.work_type.id); if (t && t.requires_grade) gradeBox.classList.remove('hidden'); }).catch(() => {});
+      const mgrSel = h('select', {});
+      const mgrBox = h('div', { class: 'hidden' }, h('label', {}, 'Менеджер на приёмку'), mgrSel);
+      if (rec.door) loadManagers().then(list => {
+        if (list.length < 2) return;
+        const cur = rec.review && rec.review.manager ? rec.review.manager.id : null;
+        mgrSel.appendChild(h('option', { value: '' }, list.some(m => m.id === cur) ? 'Оставить прежнего' : 'Директор'));
+        list.forEach(m => mgrSel.appendChild(h('option', { value: m.id }, m.full_name)));
+        mgrBox.classList.remove('hidden');
+      });
       const ok = h('button', { class: 'btn', onclick: async () => {
         if (!gradeBox.classList.contains('hidden') && !rec.door_grade && !gradeSel.value) { clear(msg).appendChild(alert('err', 'Выберите качество двери')); return; }
         const fd = new FormData();
         Array.from(files.files).forEach(f => fd.append('photos[]', f));
         fd.append('quantity', q.value.trim().replace(',', '.'));
         if (gradeSel.value) fd.append('door_grade', gradeSel.value);
+        if (mgrSel.value) fd.append('manager_id', mgrSel.value);
         fd.append('comment', comment.value.trim());
         ok.disabled = true; clear(msg);
         try { await Api.upload('/work-records/' + rec.id + '/resubmit', fd, {}, p => { prog.textContent = 'Отправка: ' + Math.round(p * 100) + '%'; }); close(); done(); }
@@ -140,7 +152,7 @@
       return [h('h1', {}, 'Исправление работы №' + rec.id),
         rec.review && rec.review.reject_reason ? h('div', { class: 'alert err' }, 'Причина отказа: ' + rec.review.reject_reason) : null,
         h('label', {}, 'Новые фотографии (по желанию)'), files,
-        h('label', {}, 'Количество, ' + rec.unit), q, gradeBox,
+        h('label', {}, 'Количество, ' + rec.unit), q, gradeBox, mgrBox,
         h('label', {}, 'Комментарий'), comment,
         h('p', { class: 'muted' }, 'Старые фото сохранятся. Расценка не меняется. Начисление появится только после приёмки.'),
         msg, prog, h('div', { class: 'row', style: 'margin-top:1rem' }, ok, h('button', { class: 'btn secondary', onclick: close }, 'Отмена'))];
@@ -148,8 +160,9 @@
   }
 
   function worksTable(ctx, items, reload) {
+    const money$ = !items.some(r => r.total_amount === null);     // менеджеру на приёмке суммы не передаются
     return h('table', { class: 'resp' },
-      h('thead', {}, h('tr', {}, ['№', 'Дата', 'Дверь', 'Вид работы', 'Исполнитель', 'Кол-во', 'Сумма', 'Статус'].map(t => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ['№', 'Дата', 'Дверь', 'Вид работы', 'Исполнитель', 'Кол-во', ...(money$ ? ['Сумма'] : []), 'Статус'].map(t => h('th', {}, t)))),
       h('tbody', {}, items.map(r => h('tr', { class: 'click', onclick: () => workModal(ctx, r, reload) },
         h('td', { 'data-l': '№' }, String(r.id)),
         h('td', { 'data-l': 'Дата' }, dt(r.completed_at)),
@@ -157,8 +170,9 @@
         h('td', { 'data-l': 'Вид' }, r.work_type.name),
         h('td', { 'data-l': 'Исполнитель' }, r.user.full_name),
         h('td', { 'data-l': 'Кол-во' }, qty(r.quantity) + ' ' + r.unit),
-        h('td', { 'data-l': 'Сумма', class: 'money right' }, money(r.total_amount)),
+        money$ ? h('td', { 'data-l': 'Сумма', class: 'money right' }, money(r.total_amount)) : null,
         h('td', { 'data-l': 'Статус' }, reviewTag(r),
+          r.status === 'active' && r.review && r.review.manager && (can(ctx, 'work.register') || (can(ctx, 'work.review') && r.review.status === 'pending')) ? h('div', { class: 'muted' }, 'Менеджер: ' + r.review.manager.full_name) : null,
           r.status === 'active' && r.review && r.review.status === 'rejected' && r.review.reject_reason ? h('div', { class: 'rejnote' }, 'Причина: ' + r.review.reject_reason) : null)))));
   }
 
@@ -174,6 +188,21 @@
       throw e;
     }
   }
+
+  /** Активные менеджеры для приёмки (ТЗ 2.3). Без связи берётся список, сохранённый на телефоне. */
+  async function loadManagers() {
+    const cached = async () => (w.Offline ? await Offline.cachedManagers() : null) || [];
+    if (w.Offline && !Offline.Net.online) return cached();
+    try {
+      const d = await Api.get('/review-managers');
+      if (w.Offline) Offline.cacheManagers(d.items);
+      return d.items;
+    } catch (e) {
+      if (e && e.code === 'NETWORK') return cached();
+      return [];                                     // без списка работа уйдёт директору или единственному менеджеру
+    }
+  }
+  const acceptorText = rec => rec.review && rec.review.manager ? rec.review.manager.full_name + ' или директор' : 'директор';
 
   // ------------------------------------------------------------------ главная (13.1.1, 7.1)
 
@@ -290,6 +319,7 @@
     if (types.every(t => t.requires_grade === undefined)) {     // список из кэша телефона, сохранённого до обновления: без признака качества форма отправила бы ремонт без оценки
       holder.appendChild(alert('err', 'Список видов работ на телефоне устарел. Откройте этот экран один раз при подключении к интернету — после этого он будет работать и без связи.')); return;
     }
+    const managers = await loadManagers();
     renderForm();
 
     /* Набор работ: на одной двери можно зарегистрировать несколько видов работ сразу (например, ремонт и упаковку).
@@ -304,6 +334,10 @@
       let busy = false, seq = 0;
 
       const doorBox = h('div');
+      // Менеджер приёмки — один на весь набор (дверь одна)
+      const mgrSel = h('select', { id: 'mgr' }, h('option', { value: '' }, 'Выберите менеджера…'), managers.map(m => h('option', { value: m.id }, m.full_name)));
+      const mgrBox = h('div');
+      const managerId = () => managers.length === 1 ? String(managers[0].id) : mgrSel.value;
       const doorNum = h('input', { type: 'text', id: 'dn', placeholder: 'D-000123', autocapitalize: 'characters', autocomplete: 'off' });
       const rowsBox = h('div');
       const addBtn = h('button', { class: 'btn secondary', type: 'button', onclick: () => addRow() }, '＋ Добавить вид работы');
@@ -315,7 +349,14 @@
       const doneCount = () => rows.filter(r => r.status === 'done').length;
 
       // ---- дверь (одна на весь набор)
-      function renderDoor() {
+      function renderManager() {
+        clear(mgrBox);
+        if (doorMode === 'none' || !managers.length) return;
+        if (managers.length === 1) mgrBox.appendChild(h('p', { class: 'muted' }, 'Приёмку выполнит менеджер ' + managers[0].full_name + ' (или директор).'));
+        else mgrBox.append(h('label', { for: 'mgr' }, 'Менеджер на приёмку (обязательно)'), mgrSel);
+      }
+      function renderDoor() { renderDoorFields(); renderManager(); }
+      function renderDoorFields() {
         clear(doorBox);
         doorBox.appendChild(h('label', {}, 'Дверь'));
         if (lockedDoor) {
@@ -364,7 +405,7 @@
         r.type = () => types.find(t => String(t.id) === r.sel.value);
         r.grade = h('select', { id: 'g' + n }, h('option', { value: '' }, 'Выберите качество…'), Object.entries(GRADE_NAMES).map(([v, l]) => h('option', { value: v }, l)));
         r.gradeBox = h('div', { class: 'hidden' }, h('label', { for: 'g' + n }, 'Качество двери (обязательно)'), r.grade,
-          h('p', { class: 'muted' }, 'Товарная — на главный склад; восстановленная и некондиционная — на малый склад для продажи. Директор проверит оценку при приёмке.'));
+          h('p', { class: 'muted' }, 'Товарная — на главный склад; восстановленная и некондиционная — на малый склад для продажи. Оценка проверяется при приёмке.'));
         r.controls = h('div', {},
           h('label', { for: 'q' + n }, 'Количество'), h('div', { class: 'row', style: 'align-items:center' }, r.qty, r.unit),
           r.gradeBox,
@@ -420,7 +461,7 @@
 
       // ---- состояние отправки
       function setBusy(v) {
-        busy = v; submit.disabled = v; doorNum.disabled = v;
+        busy = v; submit.disabled = v; doorNum.disabled = v; mgrSel.disabled = v;
         rows.forEach(r => { if (r.status !== 'done') { r.sel.disabled = v; r.qty.disabled = v; r.comment.disabled = v; r.grade.disabled = v; } });
         if (v) submit.textContent = 'Отправка…';
         refreshTypes();
@@ -440,6 +481,7 @@
         if (doorMode === 'new' && !door) fd.append('new_door', 'true');     // дверь создаёт первая работа набора
         else if (door) fd.append('door_number', door);
         fd.append('quantity', qtyOf(r));
+        if (doorMode !== 'none' && managerId()) fd.append('manager_id', managerId());
         if (needsGrade(r.type()) && r.grade.value) fd.append('door_grade', r.grade.value);
         if (r.comment.value.trim()) fd.append('comment', r.comment.value.trim());
         r.files.forEach(f => fd.append('photos[]', f, f.name));
@@ -453,7 +495,7 @@
         const items = list.map((r, i) => {
           const t = r.type();
           const mode = door ? 'existing' : doorMode === 'new' ? (i === 0 ? 'new' : 'follow') : 'none';
-          return { key: r.key, files: r.files, attempted: !!firstAttempted && i === 0, fields: { work_type_id: t.id, work_type_name: t.name, unit: t.unit, quantity: qtyOf(r), door_grade: needsGrade(t) ? r.grade.value : '',
+          return { key: r.key, files: r.files, attempted: !!firstAttempted && i === 0, fields: { work_type_id: t.id, work_type_name: t.name, unit: t.unit, quantity: qtyOf(r), door_grade: needsGrade(t) ? r.grade.value : '', manager_id: mode === 'none' ? '' : managerId(),
             door_mode: mode, door_number: door || '', comment: r.comment.value.trim(), group: mode === 'new' || mode === 'follow' ? group : '' } };
         });
         try { savedOffline(await Offline.addDrafts(ctx.user.id, items), rows.filter(r => r.status === 'done').map(r => r.rec)); }
@@ -478,6 +520,7 @@
           door = doorNum.value.trim();
           if (!door) { msg.appendChild(alert('err', 'Укажите номер двери')); bad = true; }
         }
+        if (doorMode !== 'none' && managers.length > 1 && !mgrSel.value) { msg.appendChild(alert('err', 'Выберите менеджера на приёмку')); bad = true; }
         if (bad) return;
         // Работа, для которой дверь обязательна, идёт первой: именно она создаёт новую дверь.
         todo.sort((a, b) => (b.type().door_required ? 1 : 0) - (a.type().door_required ? 1 : 0));
@@ -520,7 +563,7 @@
       }
 
       addRow();
-      holder.appendChild(h('div', {}, h('div', { class: 'card' }, doorBox), rowsBox,
+      holder.appendChild(h('div', {}, h('div', { class: 'card' }, doorBox, mgrBox), rowsBox,
         h('div', { class: 'row', style: 'margin-bottom:1rem' }, addBtn), msg, prog, submit));
       renderDoor();
     }
@@ -544,12 +587,13 @@
     function success(recs) {
       // recs собирается из строк формы: каждая строка хранит ответ сервера по своей работе
       clear(holder).appendChild(h('div', { class: 'card' },
-        alert('ok', 'Все работы зарегистрированы и сохранены на сервере. Они ждут приёмки директором; начисление появится после приёмки.'),
+        alert('ok', 'Все работы зарегистрированы и сохранены на сервере. Они ждут приёмки; начисление появится после приёмки.'),
         recs.map(rec => h('dl', { class: 'kv' },
           h('dt', {}, 'Дверь'), h('dd', {}, rec.door ? rec.door.number : '—'),
           h('dt', {}, 'Вид работы'), h('dd', {}, rec.work_type.name),
           h('dt', {}, 'Дата и время'), h('dd', {}, dt(rec.completed_at)),
           h('dt', {}, 'Исполнитель'), h('dd', {}, rec.user.full_name),
+          h('dt', {}, 'Принимает'), h('dd', {}, acceptorText(rec)),
           h('dt', {}, 'Количество'), h('dd', {}, qty(rec.quantity) + ' ' + rec.unit),
           h('dt', {}, 'Сумма после приёмки'), h('dd', { class: 'money' }, money(rec.total_amount)))),
         h('button', { class: 'btn big', onclick: renderForm }, 'Зарегистрировать ещё'),
@@ -567,6 +611,8 @@
     const typeSel = h('select', {}, h('option', { value: '' }, 'Все виды'), types.map(t => h('option', { value: t.id }, t.name)));
     const door = h('input', { type: 'search', placeholder: 'D-000123' });
     const status = h('select', {}, [['active', 'Действующие'], ['voided', 'Аннулированные'], ['all', 'Все']].map(([v, l]) => h('option', { value: v }, l)));
+    const managers = can(ctx, 'work.register') ? await loadManagers() : [];
+    const mgrFilter = managers.length ? h('select', {}, h('option', { value: '' }, 'Все менеджеры'), managers.map(m => h('option', { value: m.id }, m.full_name))) : null;
     const out = h('div');
     let page = 1;
     // Вкладки по статусу приёмки (ТЗ 2.1): мастер видит три списка своих работ
@@ -586,6 +632,7 @@
     root.append(h('div', { class: 'card' },
       h('label', {}, 'Период'), picker.el,
       h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Вид работы'), typeSel), h('div', {}, h('label', {}, 'Номер двери'), door),
+        mgrFilter ? h('div', {}, h('label', {}, 'Менеджер'), mgrFilter) : null,
         can(ctx, 'work.void') ? h('div', {}, h('label', {}, 'Статус'), status) : null),
       h('button', { class: 'btn', style: 'margin-top:.8rem', onclick: () => reset() }, 'Показать')), tabsBox, out);
 
@@ -596,6 +643,7 @@
       clear(out).appendChild(h('p', { class: 'muted' }, 'Загрузка…'));
       try {
         const d = await Api.get('/work-records', { ...q, work_type_id: typeSel.value, door_number: door.value.trim(),
+          manager_id: mgrFilter ? mgrFilter.value : undefined,
           status: can(ctx, 'work.void') ? status.value : undefined, review_status: tab === 'all' ? undefined : tab, page, per_page: 30 });
         drawTabs(d.review_counts);
         clear(out);
@@ -607,13 +655,31 @@
   }
 
 
-  // ------------------------------------------------------------------ приёмка работ директором (ТЗ 2.1)
+  // ------------------------------------------------------------------ приёмка работ: директор и менеджер (ТЗ 2.3)
 
   async function review(ctx, root) {
     root.appendChild(h('h1', {}, 'Приёмка работ'));
-    root.appendChild(h('p', { class: 'muted' }, 'Работы оплачиваются только после приёмки. Откройте работу, посмотрите фото и примите её или не принимайте с указанием причины.'));
+    root.appendChild(h('p', { class: 'muted' }, (can(ctx, 'work.review') ? '' : 'Здесь только двери, назначенные вам. ') + 'Работы оплачиваются только после приёмки. Откройте работу, посмотрите фото и примите её или не принимайте с указанием причины.'));
     const out = h('div');
-    root.appendChild(out);
+    if (can(ctx, 'work.review_assigned') && !can(ctx, 'work.review')) {
+      const report = h('div', { class: 'hidden' });
+      const tabs = h('div', { class: 'tabs', role: 'tablist' });
+      let built = false;
+      const show = key => {
+        clear(tabs);
+        [['queue', 'Ждут приёмки'], ['report', 'Отчёт по мастерам']].forEach(([k, label]) => tabs.appendChild(
+          h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === key), onclick: () => show(k) }, label)));
+        out.classList.toggle('hidden', key !== 'queue');
+        report.classList.toggle('hidden', key !== 'report');
+        if (key === 'queue') load();
+        else if (!built) { built = true; managerReport(ctx, report); }
+      };
+      root.append(tabs, out, report);
+      setTimeout(() => show('queue'), 0);
+    } else {
+      root.appendChild(out);
+      setTimeout(() => load(), 0);
+    }
     let page = 1;
     async function load() {
       clear(out).appendChild(h('p', { class: 'muted' }, 'Загрузка…'));
@@ -623,6 +689,85 @@
         out.appendChild(d.items.length ? worksTable(ctx, d.items, load) : h('div', { class: 'alert ok' }, 'Нет работ, ожидающих приёмки.'));
         out.appendChild(pager(d.page, d.per_page, d.total, p => { page = p; load(); window.scrollTo(0, 0); }));
       } catch (e) { clear(out).appendChild(errBox(e)); }
+    }
+  }
+
+  const REVIEW_LABEL = { pending: 'Ждёт приёмки', accepted: 'Принято', rejected: 'Не принято' };
+
+  /** Свод по мастерам и видам работ. Количество складывается в тысячных, без ошибок дробей. */
+  function summarizeByMaster(items) {
+    const rows = new Map();
+    items.forEach(r => {
+      const key = r.user.id + ':' + r.work_type.id + ':' + r.unit;
+      let x = rows.get(key);
+      if (!x) rows.set(key, x = { master: r.user.full_name, type: r.work_type.name, unit: r.unit, total: 0, accepted: 0, pending: 0, rejected: 0, milli: 0 });
+      x.total++;
+      x[r.review.status]++;
+      x.milli += Math.round(Number(r.quantity) * 1000);
+    });
+    return [...rows.values()].sort((a, b) => a.master.localeCompare(b.master, 'ru') || a.type.localeCompare(b.type, 'ru'));
+  }
+
+  function reportCsv(items) {
+    // Апостроф перед = + - @ не даёт Excel выполнить текст как формулу
+    const cell = v => { let s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+    const lines = [['№', 'Дата', 'Дверь', 'Вид работы', 'Мастер', 'Количество', 'Ед.', 'Приёмка']]
+      .concat(items.map(r => [r.id, dt(r.completed_at), r.door ? r.door.number : '', r.work_type.name, r.user.full_name,
+        String(r.quantity).replace('.', ','), r.unit, REVIEW_LABEL[r.review.status]]));
+    return '\ufeff' + lines.map(l => l.map(cell).join(';')).join('\r\n');
+  }
+
+  /** Отчёт менеджера: работы по назначенным ему дверям от одного мастера или всех, без расценок и сумм. */
+  async function managerReport(ctx, root) {
+    const picker = periodPicker('this_month', () => load());
+    const masterSel = h('select', {}, h('option', { value: '' }, 'Все мастера'));
+    const statusSel = h('select', {}, h('option', { value: '' }, 'Все'), Object.entries(REVIEW_LABEL).map(([v, l]) => h('option', { value: v }, l)));
+    const out = h('div');
+    root.append(h('div', { class: 'card' }, h('label', {}, 'Период'), picker.el,
+      h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Мастер'), masterSel), h('div', {}, h('label', {}, 'Приёмка'), statusSel)),
+      h('button', { class: 'btn', style: 'margin-top:.8rem', onclick: () => load() }, 'Показать')), out);
+    try { (await Api.get('/review-masters')).items.forEach(u => masterSel.appendChild(h('option', { value: u.id }, u.full_name))); } catch (e) { /* без списка — отчёт по всем */ }
+
+    let seq = 0;
+    async function load() {
+      let q = picker.get();
+      if (q.period) q = presetToDates(q.period);
+      if ((q.date_from === '' && q.date_to !== '') || (q.date_to === '' && q.date_from !== '')) return;
+      const mine = ++seq;
+      clear(out).appendChild(h('p', { class: 'muted' }, 'Загрузка…'));
+      try {
+        let items = [], total = 0;
+        for (let page = 1; page <= 25; page++) {                      // до 5000 работ
+          const d = await Api.get('/work-records', { ...q, user_id: masterSel.value, review_status: statusSel.value || undefined, page, per_page: 200 });
+          if (mine !== seq) return;                                   // фильтр уже сменили
+          items = items.concat(d.items); total = d.total;
+          if (items.length >= total || !d.items.length) break;
+        }
+        clear(out);
+        if (!items.length) { out.appendChild(h('p', { class: 'muted' }, 'За выбранный период работ нет.')); return; }
+        const doorsCount = new Set(items.map(r => r.door && r.door.number)).size;
+        const head = ['Мастер', 'Вид работы', 'Работ', 'Принято', 'Ждёт', 'Не принято', 'Кол-во'];
+        out.append(
+          total > items.length ? alert('err', 'Показаны первые ' + items.length + ' из ' + total + ' работ. Сузьте период.') : '',
+          h('p', {}, 'Работ: ' + items.length + ', дверей: ' + doorsCount),
+          h('button', { class: 'btn secondary', onclick: async e => {
+            const b = e.target; b.disabled = true; b.textContent = 'Формирование…';
+            try { await Api.download('/export/pdf/masters', { ...q, user_id: masterSel.value, review_status: statusSel.value }); }
+            catch (err) { b.after(errBox(err)); }
+            b.disabled = false; b.textContent = 'Скачать PDF';
+          } }, 'Скачать PDF'), ' ',
+          h('button', { class: 'btn secondary', onclick: () => {
+            const a = h('a', { href: URL.createObjectURL(new Blob([reportCsv(items)], { type: 'text/csv;charset=utf-8' })), download: 'otchet-po-masteram.csv' });
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+          } }, 'Скачать CSV'),
+          h('table', { class: 'resp' }, h('thead', {}, h('tr', {}, head.map(t => h('th', {}, t)))),
+            h('tbody', {}, summarizeByMaster(items).map(x => h('tr', {},
+              [x.master, x.type, x.total, x.accepted, x.pending, x.rejected, qty(x.milli / 1000) + ' ' + x.unit]
+                .map((v, i) => h('td', { 'data-l': head[i] }, String(v))))))),
+          h('h2', {}, 'Работы'),
+          worksTable(ctx, items, load));
+      } catch (e) { if (mine === seq) clear(out).appendChild(errBox(e)); }
     }
     load();
   }

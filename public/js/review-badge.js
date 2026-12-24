@@ -99,7 +99,20 @@
   function render() {
     var item = findMenuItem();
     if (!item) { return false; }
-    var badge = getBadge(item, true);
+    paint(getBadge(item, true));
+    var tab = doc.querySelector('.bottomnav a[data-p="review"]');     // телефон менеджера: боковое меню скрыто
+    if (tab) {
+      var tb = getBadge(tab, true);
+      if (tb.style.position !== 'absolute') {
+        tab.style.position = 'relative';
+        tb.style.cssText = 'position:absolute;top:4px;left:calc(50% + 6px);margin:0;float:none';
+      }
+      paint(tb);
+    }
+    return true;
+  }
+
+  function paint(badge) {
     var text = formatCount(state.count);
     // DOM меняем только при изменении значения, иначе наблюдатель за DOM будет срабатывать бесконечно
     if (text === '') {
@@ -114,7 +127,6 @@
       badge.setAttribute('title', label);
       badge.hidden = false;
     }
-    return true;
   }
 
   /* ---------- опрос сервера ---------- */

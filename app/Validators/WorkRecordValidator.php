@@ -59,6 +59,7 @@ final class WorkRecordValidator
         }
 
         $grade = self::grade($in, $e);
+        self::managerId($in, $e);
 
         $userId = null;
         if (isset($in['user_id'])) {
@@ -74,7 +75,21 @@ final class WorkRecordValidator
         return [
             'work_type_id' => $typeId, 'door_number' => $doorNumber, 'new_door' => $newDoor,
             'quantity' => $quantity, 'comment' => $comment, 'user_id' => $userId, 'door_grade' => $grade,
+            'manager_id' => self::managerId($in, $e),
         ];
+    }
+
+    /** Выбранный менеджер приёмки: id или null, если поле не передано или пустое. */
+    private static function managerId(array $in, array &$e): ?int
+    {
+        if (!isset($in['manager_id']) || $in['manager_id'] === '') {
+            return null;
+        }
+        $id = Input::id($in['manager_id']);
+        if ($id === null) {
+            $e['manager_id'] = 'Некорректный менеджер';
+        }
+        return $id;
     }
 
     /** Качество двери из запроса: допустимая градация или null, если поле не передано или пустое. */
@@ -130,6 +145,7 @@ final class WorkRecordValidator
         }
         $comment = null;
         $grade = self::grade($in, $e);
+        $managerId = self::managerId($in, $e);
         $hasComment = array_key_exists('comment', $in);
         if ($hasComment) {
             $c = Input::str($in['comment']);
@@ -142,6 +158,6 @@ final class WorkRecordValidator
         if ($e) {
             Validation::fail($e);
         }
-        return ['quantity' => $quantity, 'comment' => $comment, 'has_comment' => $hasComment, 'door_grade' => $grade];
+        return ['quantity' => $quantity, 'comment' => $comment, 'has_comment' => $hasComment, 'door_grade' => $grade, 'manager_id' => $managerId];
     }
 }

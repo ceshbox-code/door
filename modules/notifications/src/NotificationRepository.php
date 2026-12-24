@@ -44,7 +44,7 @@ final class NotificationRepository
     public function workContext(int $recordId): ?array
     {
         $st = Database::pdo()->prepare(
-            'SELECT wr.user_id, u.full_name, wr.total_amount, wt.name AS type_name, d.number AS door_number
+            'SELECT wr.user_id, u.full_name, wr.total_amount, wt.name AS type_name, d.number AS door_number, wr.review_manager_id
              FROM work_records wr JOIN users u ON u.id = wr.user_id JOIN work_types wt ON wt.id = wr.work_type_id LEFT JOIN doors d ON d.id = wr.door_id
              WHERE wr.id = ?'
         );

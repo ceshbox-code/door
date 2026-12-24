@@ -9,7 +9,7 @@
     register:    { view: 'register',  need: ['work.register'], title: 'Регистрация работы' },
     doors:       { view: 'doors',     need: ['doors.view', 'doors.lookup'], title: 'Двери' },
     executors:   { view: 'executors', need: ['stats.view'], title: 'Исполнители' },
-    review:      { view: 'review',    need: ['work.review'], title: 'Приёмка работ' },
+    review:      { view: 'review',    need: ['work.review', 'work.review_assigned'], title: 'Приёмка работ' },
     works:       { view: 'works',     need: ['work.view_all', 'work.view_own'], title: 'Выполненные работы' },
     finance:     { view: 'finance',   need: ['finance.view_all', 'finance.view_own'], title: 'Начисления и выплаты',
                    // чужие финансы (#/finance/user/ID) — только при финансовом просмотре всех
@@ -45,14 +45,14 @@
       reachable: ['doors', 'executors'],
       titles: {}, bottomNav: null,
     },
-    // Менеджер (ТЗ 2.2, 23.5): склад и продажи. Экраны «Малый склад» и «Мои продажи» добавляются на этапе 4;
-    // сейчас доступна только главная. Двери, работы и финансы менеджеру недоступны.
+    // Менеджер (ТЗ 2.2, 23.5; 2.3): склад, продажи и приёмка назначенных дверей. Экраны «Малый склад» и «Мои продажи» добавляются на этапе 4;
+    // их добавляет модуль склада. Карточки дверей, общий список работ и финансы менеджеру недоступны.
     manager: {
       label: 'Менеджер', theme: 'manager',
-      groups: [{ title: '', items: ['home', 'settings'] }],
+      groups: [{ title: '', items: ['home', 'review', 'settings'] }],
       reachable: [],
       titles: {},
-      bottomNav: { home: 'Главная', settings: 'Настройки' },
+      bottomNav: { home: 'Главная', review: 'Приёмка', settings: 'Настройки' },
     },
   };
 

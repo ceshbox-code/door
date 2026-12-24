@@ -77,6 +77,11 @@
     try { const c = currentUserId && await metaGet('workTypes:' + currentUserId); return c ? c.items : null; } catch (e) { return null; }
   }
 
+  const cacheManagers = items => currentUserId && metaSet('managers:' + currentUserId, { items, savedAt: Date.now() }).catch(() => {});
+  async function cachedManagers() {
+    try { const c = currentUserId && await metaGet('managers:' + currentUserId); return c ? c.items : null; } catch (e) { return null; }
+  }
+
   // ------------------------------------------------------------------ черновики
   /** Сохраняет один или несколько черновиков ОДНОЙ транзакцией: набор сохраняется целиком или не сохраняется вовсе. */
   async function addDrafts(userId, items) {
@@ -142,6 +147,7 @@
     if (f.door_mode === 'existing' && f.door_number) fd.append('door_number', f.door_number);
     if (f.door_mode === 'follow' && doorNumber) fd.append('door_number', doorNumber);
     if (f.door_grade) fd.append('door_grade', f.door_grade);
+    if (f.manager_id && f.door_mode !== 'none') fd.append('manager_id', f.manager_id);
     fd.append('quantity', f.quantity || '1');
     const note = '[Оформлено без связи на устройстве: ' + dt(new Date(d.createdAt).toISOString()) + ']';
     fd.append('comment', (f.comment ? f.comment + '\n' : '') + note);
@@ -251,5 +257,5 @@
   }
 
   w.Net = Net;
-  w.Offline = { Net, saveIdentity, loadIdentity, clearIdentity, setUser, cacheWorkTypes, cachedWorkTypes, addDraft, addDrafts, listDrafts, countDrafts, deleteDraft, sync, retry, panel, onChange };
+  w.Offline = { Net, saveIdentity, loadIdentity, clearIdentity, setUser, cacheWorkTypes, cachedWorkTypes, cacheManagers, cachedManagers, addDraft, addDrafts, listDrafts, countDrafts, deleteDraft, sync, retry, panel, onChange };
 })(window);

@@ -12,7 +12,7 @@ final class Permissions
 {
     public const ALL = [
         'users.manage', 'work_types.manage', 'work_types.view', 'work_types.view_all', 'rates.manage', 'rates.view',
-        'work.register', 'work.register_for_others', 'work.view_own', 'work.view_all', 'work.void', 'work.review',
+        'work.register', 'work.register_for_others', 'work.view_own', 'work.view_all', 'work.void', 'work.review', 'work.review_assigned',
         'doors.lookup', 'doors.view', 'doors.create', 'doors.grade',
         'photos.view', 'photos.delete',
         'finance.view_own', 'finance.view_all', 'finance.manage',
@@ -25,12 +25,13 @@ final class Permissions
      * Решение заказчика: виды работ, расценки и финансовые операции (расчёты, выплаты, корректировки)
      * создаёт и изменяет только директор. Администратор их видит (work_types.view_all, rates.view,
      * finance.view_all), но не изменяет.
-     * Приёмку выполненных работ (work.review, ТЗ 2.1) выполняет только директор.
+     * Приёмка выполненных работ (ТЗ 2.3): директор принимает любые (work.review), менеджер — только работы
+     * с дверью, назначенные ему мастером (work.review_assigned). Администратор не принимает.
      * Склад и продажи (ТЗ 2.2): администратор только смотрит (stock.view, sales.view_all). Предлагать цены и продавать
      * может менеджер, утверждать цены и корректировать качество двери — директор.
      */
     public const OWNER_EXCLUDED = [
-        'work_types.manage', 'rates.manage', 'finance.manage', 'work.review',
+        'work_types.manage', 'rates.manage', 'finance.manage', 'work.review', 'work.review_assigned',
         'doors.grade', 'prices.propose', 'prices.approve', 'sales.create', 'sales.void',
     ];
 
@@ -43,10 +44,10 @@ final class Permissions
             'finance.view_all', 'finance.manage', 'stats.view', 'reports.export',
             'doors.grade', 'stock.view', 'prices.approve', 'sales.view_all',
         ],
-        // Менеджер (ТЗ 2.2, 23.5): только склад и продажи. Намеренно НЕТ doors.view, photos.view и финансовых прав:
+        // Менеджер (ТЗ 2.2, 23.5; 2.3): склад, продажи и приёмка назначенных ему дверей. Намеренно НЕТ doors.view, photos.view и финансовых прав:
         // иначе он увидел бы исполнителей, расценки и суммы начислений.
         'manager' => [
-            'stock.view', 'prices.propose', 'sales.create', 'sales.void',
+            'stock.view', 'prices.propose', 'sales.create', 'sales.void', 'work.review_assigned',
         ],
     ];
 

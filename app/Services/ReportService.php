@@ -80,6 +80,26 @@ final class ReportService
         ];
     }
 
+    // ------------------------------------------------------------ Отчёт менеджера по мастерам (ТЗ 2.3)
+
+    /** Выборка всегда ограничена работами, назначенными $manager: его id берётся из сессии, не из запроса. */
+    public function masters(array $f, array $manager, string $reviewStatus): array
+    {
+        $rows = [];
+        $total = 0;
+        if (!$f['door_missing']) {
+            [$rows, $total] = $this->records->search([
+                'review_manager_id' => (int) $manager['id'], 'user_id' => $f['user_id'], 'work_type_id' => $f['work_type_id'],
+                'door_id' => $f['door_id'], 'from_utc' => $f['from_utc'], 'to_utc' => $f['to_utc'],
+                'status' => 'active', 'review_status' => $reviewStatus, 'order' => 'asc',
+            ], 2000, 0);
+        }
+        $base = $this->base('Отчёт по мастерам', $f);
+        $base['filters'][] = 'Менеджер: ' . $manager['full_name'];
+        $base['filters'][] = 'Приёмка: ' . ['all' => 'все', 'pending' => 'ждёт приёмки', 'accepted' => 'принято', 'rejected' => 'не принято'][$reviewStatus];
+        return $base + ['items' => $rows, 'total' => $total];
+    }
+
     // ------------------------------------------------------------ 8.1 Производственный отчёт
 
     public function production(array $f): array

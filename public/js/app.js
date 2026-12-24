@@ -6,7 +6,7 @@
   const ctx = { user: null, permissions: [], role: null };
 
   // Разделы, меню и права по ролям описаны в roles.js (проверяется tests/js/roles.test.js).
-  const ICONS = { home: '🏠', register: '➕', works: '📋', finance: '💰', doors: '🚪', stock: '📦', sales: '💳', settings: '⚙️' };
+  const ICONS = { home: '🏠', register: '➕', review: '✅', works: '📋', finance: '💰', doors: '🚪', stock: '📦', sales: '💳', settings: '⚙️' };
 
   Api.state.onUnauth = () => { if (ctx.user) { ctx.user = null; showLogin('Сессия завершена. Войдите снова.'); } };
 

@@ -13,6 +13,7 @@ use App\Helpers\Format;
  * (внутри той же транзакции), а при откате операции откатывается и уведомление.
  *
  * Кому:
+ *  - назначенный менеджер: сданные и исправленные работы с дверью (ТЗ 2.3);
  *  - директор: сданные и исправленные работы, предложенные цены, продажи и их отмена;
  *  - администратор (owner): продажи и их отмена;
  *  - мастер: решение по его работе (принята, отклонена, аннулирована), проведённая выплата;
@@ -73,7 +74,7 @@ final class NotificationRules
 
     /**
      * @param array<string,mixed> $c контекст: executor_id, executor_name, type_name, door_number, amount, reason, can_fix,
-     *                               price, manager_id, manager_name, seller_name, payee_id
+     *                               price, manager_id, manager_name, seller_name, payee_id, review_manager_id
      * @return array{type:string,title:string,body:string,link:string,roles:string[],user_ids:int[]}|null
      */
     public static function build(string $action, array $c): ?array
@@ -96,12 +97,14 @@ final class NotificationRules
                 $body = ($who !== '' ? $who . ': ' : '') . $work;
                 $link = '#/review';
                 $roles = ['director'];
+                $users = [(int) ($c['review_manager_id'] ?? 0)];
                 break;
             case 'work_resubmitted':
                 $title = 'Исправленная работа ждёт приёмки';
                 $body = ($who !== '' ? $who . ': ' : '') . $work;
                 $link = '#/review';
                 $roles = ['director'];
+                $users = [(int) ($c['review_manager_id'] ?? 0)];
                 break;
             case 'work_accepted':
                 $title = 'Работа принята';

@@ -10,6 +10,8 @@ use App\Core\Tx;
 use App\Helpers\Dates;
 use App\Helpers\Input;
 use App\Helpers\Money;
+use App\Helpers\ReviewPolicy;
+require_once __DIR__ . '/../Helpers/ReviewPolicy.php';
 use App\Models\Door;
 use App\Models\WorkRecord;
 use App\Repositories\AdjustmentRepository;
@@ -95,6 +97,9 @@ final class WorkRecordService
         if ($d['door_grade'] !== null) {
             $hashInput['door_grade'] = $d['door_grade'];     // ключ только если передан (так хеш прежних запросов не меняется); без «...» — PHP 8.0
         }
+        if ($d['manager_id'] !== null) {
+            $hashInput['manager_id'] = $d['manager_id'];     // как door_grade: хеш прежних запросов не меняется
+        }
         $hash = IdempotencyService::hash($hashInput);
         $done = $this->idem->peek($actorId, $idemKey, 'work_record.create', $hash);
         if ($done !== null) {
@@ -162,6 +167,8 @@ final class WorkRecordService
                 }
                 $total = Money::multiply($d['quantity'], $rate['unit_price']);
 
+                $managerId = $this->pickManager($d['manager_id'], $doorId);
+
                 // 8. Сохранение записи (уникальный индекс — последняя линия защиты от гонки)
                 try {
                     $id = $this->records->insert([
@@ -170,6 +177,7 @@ final class WorkRecordService
                         'unit_price' => $rate['unit_price'], 'total_amount' => $total,
                         'allow_unique_per_door' => $unique ? 1 : 0, 'completed_at' => $now,
                         'created_by' => $actorId, 'comment' => $d['comment'], 'door_grade' => $grade,
+                        'review_manager_id' => $managerId,
                     ]);
                 } catch (PDOException $e) {
                     if ($e->getCode() === '23000' && $doorId !== null) {
@@ -188,7 +196,7 @@ final class WorkRecordService
                 $this->audit->log($actorId, 'work_record.create', 'work_record', $id, null, [
                     'work_type_id' => (int) $type['id'], 'door_id' => $doorId, 'door_number' => $row['door_number'],
                     'user_id' => $executorId, 'quantity' => $d['quantity'], 'unit' => $type['unit'],
-                    'rate_id' => (int) $rate['id'], 'unit_price' => $rate['unit_price'], 'total_amount' => $total, 'door_grade' => $grade,
+                    'rate_id' => (int) $rate['id'], 'unit_price' => $rate['unit_price'], 'total_amount' => $total, 'door_grade' => $grade, 'review_manager_id' => $managerId,
                     'photos' => array_map(static fn(array $p): array => ['sha256' => $p['sha256'], 'size' => $p['size']], $staged),
                 ], null, $ip);
 
@@ -227,13 +235,23 @@ final class WorkRecordService
         }
         $f['review_status'] = $review;
 
-        if (!Permissions::can($actor['role'], 'work.view_all')) {
+        $managerOnly = $this->isAssignedReviewer($actor);
+        if ($managerOnly) {
+            $f['review_manager_id'] = (int) $actor['id']; // менеджер видит только назначенные ему действующие работы
+            $f['status'] = 'active';
+            if (isset($query['user_id']) && ($u = Input::id($query['user_id'])) !== null) {
+                $f['user_id'] = $u;                       // отчёт по одному мастеру — только среди своих назначенных
+            }
+        } elseif (!Permissions::can($actor['role'], 'work.view_all')) {
             $f['user_id'] = (int) $actor['id'];           // исполнитель видит только собственные работы
         } elseif (isset($query['user_id']) && ($u = Input::id($query['user_id'])) !== null) {
             $f['user_id'] = $u;
         }
         if (isset($query['work_type_id']) && ($t = Input::id($query['work_type_id'])) !== null) {
             $f['work_type_id'] = $t;
+        }
+        if (!$managerOnly && isset($query['manager_id']) && ($m = Input::id($query['manager_id'])) !== null) {
+            $f['review_manager_id'] = $m;                 // фильтр мастера по менеджеру; чужие работы этим не открываются
         }
         [$page, $per] = Input::paging($query, 50);
         $empty = ['items' => [], 'page' => $page, 'per_page' => $per, 'total' => 0];
@@ -267,7 +285,7 @@ final class WorkRecordService
 
         [$rows, $total] = $this->records->search($f, $per, ($page - 1) * $per);
         return [
-            'items' => array_map([WorkRecord::class, 'present'], $rows), 'page' => $page, 'per_page' => $per, 'total' => $total,
+            'items' => array_map(fn(array $r): array => $this->presentFor($actor, $r), $rows), 'page' => $page, 'per_page' => $per, 'total' => $total,
             'review_counts' => $this->records->reviewCounts($f),      // для вкладок «ждёт приёмки / принято / не принято»
         ];
     }
@@ -276,10 +294,48 @@ final class WorkRecordService
     {
         $row = $id > 0 ? $this->records->findDetailed($id) : null;
         // Чужую запись исполнителю не раскрываем даже фактом её существования
-        if ($row === null || (!Permissions::can($actor['role'], 'work.view_all') && (int) $row['user_id'] !== (int) $actor['id'])) {
+        if ($row === null || !$this->canView($actor, $row)) {
             throw new ApiException('NOT_FOUND', 'Запись о работе не найдена', 404);
         }
-        return WorkRecord::present($row) + ['photos' => $this->photos->forRecordId($id), 'reviews' => $this->presentReviews($id)];
+        return $this->presentFor($actor, $row) + ['photos' => $this->photos->forRecordId($id), 'reviews' => $this->presentReviews($id)];
+    }
+
+    /** Приёмка только назначенных работ (менеджер): нет ни общего просмотра, ни приёмки любых работ. */
+    private function isAssignedReviewer(array $actor): bool
+    {
+        return !Permissions::can($actor['role'], 'work.view_all') && Permissions::can($actor['role'], 'work.review_assigned');
+    }
+
+    private function canReviewRow(array $actor, array $row): bool
+    {
+        return ReviewPolicy::canReview(
+            Permissions::can($actor['role'], 'work.review'), Permissions::can($actor['role'], 'work.review_assigned'), (int) $actor['id'],
+            $row['door_id'] === null ? null : (int) $row['door_id'],
+            $row['review_manager_id'] === null ? null : (int) $row['review_manager_id']
+        );
+    }
+
+    private function canView(array $actor, array $row): bool
+    {
+        if (Permissions::can($actor['role'], 'work.view_all')) {
+            return true;
+        }
+        if ($this->isAssignedReviewer($actor)) {
+            return $row['voided_at'] === null && $this->canReviewRow($actor, $row);
+        }
+        return (int) $row['user_id'] === (int) $actor['id'];
+    }
+
+    private function presentFor(array $actor, array $row): array
+    {
+        $p = WorkRecord::present($row);
+        return $this->isAssignedReviewer($actor) ? WorkRecord::withoutMoney($p) : $p;
+    }
+
+    private function pickManager(?int $requested, ?int $doorId): ?int
+    {
+        $ids = array_column($this->users->activeManagers(), 'id');
+        return ReviewPolicy::pickManager($ids, $requested, $doorId);
     }
 
     private function presentReviews(int $id): array
@@ -293,18 +349,18 @@ final class WorkRecordService
         ], $this->records->reviews($id));
     }
 
-    /** Приёмка: только из состояния «ждёт приёмки», строка блокируется — повторный клик или два директора не создадут двойного решения. */
+    /** Приёмка: только из состояния «ждёт приёмки», строка блокируется — повторный клик или директор и менеджер одновременно не создадут двойного решения. */
     public function accept(array $actor, int $id, string $ip): array
     {
         return Tx::run(function () use ($actor, $id, $ip) {
-            $row = $this->lockForReview($id, 'pending');
+            $row = $this->lockForReview($actor, $id, 'pending');
             $now = Dates::nowUtc();
             $this->records->markAccepted($id, (int) $actor['id'], $now);
             $this->grades->applyOnAccept($actor, $row, $now, $ip);      // качество и склад двери (ТЗ 2.2, 23.4)
             $this->records->insertReview($id, 'accepted', (int) $actor['id'], null, null, $now);
             $this->audit->log((int) $actor['id'], 'work_record.accept', 'work_record', $id,
-                ['review_status' => 'pending'], ['review_status' => 'accepted', 'total_amount' => $row['total_amount']], null, $ip);
-            return WorkRecord::present($this->records->findDetailed($id)) + ['reviews' => $this->presentReviews($id)];
+                ['review_status' => 'pending'], ['review_status' => 'accepted', 'total_amount' => $row['total_amount'], 'reviewer_role' => $actor['role']], null, $ip);
+            return $this->presentFor($actor, $this->records->findDetailed($id)) + ['reviews' => $this->presentReviews($id)];
         });
     }
 
@@ -313,21 +369,22 @@ final class WorkRecordService
     {
         $d = WorkRecordValidator::reject($input);
         return Tx::run(function () use ($actor, $id, $d, $ip) {
-            $this->lockForReview($id, 'pending');
+            $this->lockForReview($actor, $id, 'pending');
             $now = Dates::nowUtc();
             $this->records->markRejected($id, (int) $actor['id'], $now, $d['reason'], $d['can_fix']);
             $this->records->insertReview($id, 'rejected', (int) $actor['id'], $d['reason'], $d['can_fix'], $now);
             $this->audit->log((int) $actor['id'], 'work_record.reject', 'work_record', $id,
-                ['review_status' => 'pending'], ['review_status' => 'rejected', 'can_fix' => $d['can_fix']], $d['reason'], $ip);
-            return WorkRecord::present($this->records->findDetailed($id)) + ['reviews' => $this->presentReviews($id)];
+                ['review_status' => 'pending'], ['review_status' => 'rejected', 'can_fix' => $d['can_fix'], 'reviewer_role' => $actor['role']], $d['reason'], $ip);
+            return $this->presentFor($actor, $this->records->findDetailed($id)) + ['reviews' => $this->presentReviews($id)];
         });
     }
 
     /** Блокирует работу и проверяет, что решение по ней ещё можно принять. */
-    private function lockForReview(int $id, string $expected): array
+    private function lockForReview(array $actor, int $id, string $expected): array
     {
         $row = $id > 0 ? $this->records->lockRaw($id) : null;
-        if ($row === null) {
+        // Чужую для менеджера работу не раскрываем даже фактом существования
+        if ($row === null || !$this->canReviewRow($actor, $row)) {
             throw new ApiException('NOT_FOUND', 'Запись о работе не найдена', 404);
         }
         if ($row['voided_at'] !== null) {
@@ -340,7 +397,7 @@ final class WorkRecordService
     }
 
     /**
-     * Исправление отклонённой работы её исполнителем (только если директор разрешил — can_fix).
+     * Исправление отклонённой работы её исполнителем (только если принимающий разрешил — can_fix).
      * Можно добавить фото, изменить количество (сумма пересчитывается по ЗАФИКСИРОВАННОЙ цене работы) и комментарий.
      * Вид работы и дверь не меняются. После отправки работа снова ждёт приёмки; прежние фото и решение сохраняются.
      *
@@ -368,7 +425,7 @@ final class WorkRecordService
                     throw new ApiException('NOT_REJECTED', 'Исправлять можно только отклонённую работу', 409, ['review_status' => $row['review_status']]);
                 }
                 if (!(int) $row['can_fix']) {
-                    throw new ApiException('FIX_NOT_ALLOWED', 'Директор не разрешил исправление этой работы. При необходимости зарегистрируйте работу заново.', 409);
+                    throw new ApiException('FIX_NOT_ALLOWED', 'Исправление этой работы не разрешено. При необходимости зарегистрируйте работу заново.', 409);
                 }
 
                 $quantity = $d['quantity'] ?? (string) $row['quantity'];
@@ -380,8 +437,12 @@ final class WorkRecordService
                     throw new ApiException('NOTHING_CHANGED', 'Для повторной отправки добавьте фото, измените количество или комментарий', 422);
                 }
                 $total = Money::multiply($quantity, (string) $row['unit_price']);
+                $managerId = $this->pickManager(
+                    $d['manager_id'] ?? ($row['review_manager_id'] === null ? null : (int) $row['review_manager_id']),
+                    $row['door_id'] === null ? null : (int) $row['door_id']
+                );
 
-                $this->records->markResubmitted($id, $quantity, $total, $comment, $grade);
+                $this->records->markResubmitted($id, $quantity, $total, $comment, $grade, $managerId);
                 if ($staged) {
                     $this->photos->attach($id, $staged, $placed);
                 }
@@ -389,7 +450,7 @@ final class WorkRecordService
                 $this->records->insertReview($id, 'resubmitted', (int) $actor['id'], $comment, null, $now);
                 $this->audit->log((int) $actor['id'], 'work_record.resubmit', 'work_record', $id,
                     ['review_status' => 'rejected', 'quantity' => $row['quantity'], 'total_amount' => $row['total_amount']],
-                    ['review_status' => 'pending', 'quantity' => $quantity, 'total_amount' => $total, 'door_grade' => $grade, 'new_photos' => count($staged)], null, $ip);
+                    ['review_status' => 'pending', 'quantity' => $quantity, 'total_amount' => $total, 'door_grade' => $grade, 'new_photos' => count($staged), 'review_manager_id' => $managerId], null, $ip);
                 return WorkRecord::present($this->records->findDetailed($id))
                     + ['photos' => $this->photos->forRecordId($id), 'reviews' => $this->presentReviews($id)];
             });

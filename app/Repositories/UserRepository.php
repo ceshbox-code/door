@@ -89,6 +89,13 @@ final class UserRepository
     }
 
     /** Блокирует и возвращает id действующих администраторов (защита от удаления последнего). */
+    /** Активные менеджеры для приёмки (ТЗ 2.3): только id и ФИО. @return array<int,array{id:int,full_name:string}> */
+    public function activeManagers(): array
+    {
+        $st = $this->pdo()->query("SELECT id, full_name FROM users WHERE role = 'manager' AND is_active = 1 ORDER BY full_name, id");
+        return array_map(static fn(array $r): array => ['id' => (int) $r['id'], 'full_name' => $r['full_name']], $st->fetchAll());
+    }
+
     public function lockActiveOwnerIds(): array
     {
         return $this->pdo()->query("SELECT id FROM users WHERE role = 'owner' AND is_active = 1 FOR UPDATE")

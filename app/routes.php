@@ -100,21 +100,23 @@ return static function (Router $router): void {
 
     // 12.6 Выполненные работы (исполнитель видит только свои — проверка в сервисе)
     $router->post('/api/v1/work-records',             Guard::auth([$works, 'store'],  'work.register'));
-    $router->get('/api/v1/work-records',              Guard::auth([$works, 'index'],  ['work.view_own', 'work.view_all']));
-    $router->get('/api/v1/work-records/pending-count', Guard::auth([new \App\Controllers\ReviewCountController(), 'pendingCount'], 'work.review'));  // счётчик приёмки (только director)
-    $router->get('/api/v1/work-records/{id}',         Guard::auth([$works, 'show'],   ['work.view_own', 'work.view_all']));
+    $router->get('/api/v1/work-records',              Guard::auth([$works, 'index'],  ['work.view_own', 'work.view_all', 'work.review_assigned']));
+    $router->get('/api/v1/review-managers', Guard::auth([new \App\Controllers\ReviewCountController(), 'managers'], 'work.register'));  // выбор менеджера при регистрации
+    $router->get('/api/v1/review-masters', Guard::auth([new \App\Controllers\ReviewCountController(), 'masters'], 'work.review_assigned'));  // мастера для отчёта менеджера
+    $router->get('/api/v1/work-records/pending-count', Guard::auth([new \App\Controllers\ReviewCountController(), 'pendingCount'], ['work.review', 'work.review_assigned']));  // счётчик приёмки
+    $router->get('/api/v1/work-records/{id}',         Guard::auth([$works, 'show'],   ['work.view_own', 'work.view_all', 'work.review_assigned']));
     $router->post('/api/v1/work-records/{id}/void',   Guard::auth([$works, 'void'],   'work.void'));
 
-    // Приёмка директором (ТЗ 2.1); исправление отклонённой работы — владелец (проверка в сервисе)
-    $router->post('/api/v1/work-records/{id}/accept', Guard::auth([$works, 'accept'], 'work.review'));
-    $router->post('/api/v1/work-records/{id}/reject', Guard::auth([$works, 'reject'], 'work.review'));
+    // Приёмка директором или назначенным менеджером (ТЗ 2.3; чья работа — проверка в сервисе); исправление отклонённой работы — владелец (проверка в сервисе)
+    $router->post('/api/v1/work-records/{id}/accept', Guard::auth([$works, 'accept'], ['work.review', 'work.review_assigned']));
+    $router->post('/api/v1/work-records/{id}/reject', Guard::auth([$works, 'reject'], ['work.review', 'work.review_assigned']));
     $router->post('/api/v1/work-records/{id}/resubmit', Guard::auth([$works, 'resubmit'], 'work.register'));
     $router->post('/api/v1/work-records/{id}/edit', Guard::auth([new \App\Controllers\WorkRecordEditController(), 'edit'], 'work.register'));  // изменение своей работы до приёмки
-    $router->get('/api/v1/work-records/{id}/photos',  Guard::auth([$photos, 'forRecord'], ['photos.view', 'work.view_own']));
+    $router->get('/api/v1/work-records/{id}/photos',  Guard::auth([$photos, 'forRecord'], ['photos.view', 'work.view_own', 'work.review_assigned']));
 
     // 12.7 Фотографии (файлы выдаются только через PHP после проверки прав; storage/ вне публичного каталога)
     $router->post('/api/v1/photos',                   Guard::auth([$photos, 'store'],   'work.register'));
-    $router->get('/api/v1/photos/{id}',               Guard::auth([$photos, 'show'],    ['photos.view', 'work.view_own', 'stock.view']));
+    $router->get('/api/v1/photos/{id}',               Guard::auth([$photos, 'show'],    ['photos.view', 'work.view_own', 'stock.view', 'work.review_assigned']));
     $router->delete('/api/v1/photos/{id}',            Guard::auth([$photos, 'destroy'], 'photos.delete'));
 
     // 12.8 Финансовый учёт (изменения — только администратор; директор — просмотр; исполнитель — своё)
@@ -152,6 +154,7 @@ return static function (Router $router): void {
 
     // 12.10 Экспорт. Расчётный лист доступен и исполнителю (только свой подтверждённый — проверка в сервисе)
     $router->get('/api/v1/export/pdf/production',   Guard::auth([$exp, 'production'], 'reports.export'));
+    $router->get('/api/v1/export/pdf/masters',     Guard::auth([$exp, 'masters'],    'work.review_assigned'));  // отчёт менеджера по мастерам
     $router->get('/api/v1/export/pdf/payments',     Guard::auth([$exp, 'payments'],   'reports.export'));
     $router->get('/api/v1/export/pdf/finance',      Guard::auth([$exp, 'finance'],    'reports.export'));
     $router->get('/api/v1/export/pdf/photos',       Guard::auth([$exp, 'photos'],     'reports.export'));

@@ -325,7 +325,7 @@
 
   function pendingCard(it) {
     var card = h('div', { class: 'dr-card' }, head(it).concat([
-      h('div', { class: 'dr-m', text: 'Отправлено директору, решения пока нет. Пока работа не принята, её можно изменить.' + (it.review.resubmit_count ? ' Исправлений: ' + it.review.resubmit_count + '.' : '') })
+      h('div', { class: 'dr-m', text: 'Отправлено на приёмку, решения пока нет. Пока работа не принята, её можно изменить.' + (it.review.resubmit_count ? ' Исправлений: ' + it.review.resubmit_count + '.' : '') })
     ]));
     var area = h('div');
     var actions = h('div');
@@ -350,7 +350,7 @@
     if (r.can_fix) {
       actions.appendChild(h('button', { type: 'button', class: 'dr-act', text: 'Исправить и отправить', onclick: function () { showForm(it, area, 'resubmit'); } }));
     } else {
-      area.appendChild(h('div', { class: 'dr-m', text: 'Директор не разрешил исправление. Зарегистрируйте работу заново.' }));
+      area.appendChild(h('div', { class: 'dr-m', text: 'Исправление не разрешено. Зарегистрируйте работу заново.' }));
     }
     actions.appendChild(h('button', { type: 'button', class: 'dr-act sec', text: 'История и фото', onclick: function (ev) { showHistory(it, area, ev.currentTarget); } }));
     card.appendChild(actions);
@@ -409,6 +409,19 @@
     var files = h('input', { type: 'file', accept: 'image/*', multiple: true });
     var previews = h('div', { class: 'dr-ph' });
     var msg = h('div');
+    var mgrSel = h('select');
+    var mgrBox = h('div', { style: 'display:none' }, [h('label', { text: 'Менеджер на приёмку' }), mgrSel]);
+    if (!isEdit && it.door) {
+      api('GET', '/review-managers').then(function (d) {
+        var list = (d && d.items) || [];
+        if (list.length < 2) { return; }
+        var cur = it.review && it.review.manager ? it.review.manager.id : null;
+        var keep = list.some(function (m) { return m.id === cur; });
+        mgrSel.appendChild(h('option', { value: '', text: keep ? 'Оставить прежнего' : 'Директор' }));
+        list.forEach(function (m) { mgrSel.appendChild(h('option', { value: m.id, text: m.full_name })); });
+        mgrBox.style.display = '';
+      }).catch(function () { /* без списка менеджер не меняется */ });
+    }
     var send = h('button', { type: 'button', class: 'dr-act', text: isEdit ? 'Сохранить изменения' : 'Отправить на приёмку' });
     var cancel = h('button', { type: 'button', class: 'dr-act sec', text: 'Отмена', onclick: function () { area.removeChild(form); area.__form = null; } });
 
@@ -446,6 +459,7 @@
         if (changedQty) { fd.append('quantity', q); }
         if (changedComment) { fd.append('comment', comment.value.trim()); }
         if (changedGrade) { fd.append('door_grade', gradeSel.value); }
+        if (mgrSel.value) { fd.append('manager_id', mgrSel.value); }
         fs.forEach(function (f) { fd.append('photos[]', f, f.name || 'photo.jpg'); });
         return ensureMe().then(function () { return api('POST', '/work-records/' + it.id + (isEdit ? '/edit' : '/resubmit'), { body: fd }); });
       }).then(function () {
@@ -454,7 +468,7 @@
           S.counts.pending += 1;
         }
         form.textContent = '';
-        form.appendChild(h('div', { class: 'dr-ok', text: isEdit ? 'Изменения сохранены. Работа остаётся на приёмке.' : 'Отправлено директору на повторную приёмку.' }));
+        form.appendChild(h('div', { class: 'dr-ok', text: isEdit ? 'Изменения сохранены. Работа остаётся на приёмке.' : 'Отправлено на повторную приёмку.' }));
         global.setTimeout(function () { if (S.panelOpen) { loadList(); } }, 1200);
       }).catch(function (e) {
         msg.textContent = '';
@@ -465,7 +479,7 @@
 
     var form = h('div', { class: 'dr-form' }, [
       h('label', { text: 'Количество' + (it.unit ? ' (' + it.unit + ')' : '') }), qty,
-      gradeBox,
+      gradeBox, mgrBox,
       h('label', { text: 'Комментарий' }), comment,
       h('label', { text: isEdit ? 'Добавить фото' : 'Новые фото исправленной работы' }), files, previews,
       msg, send, cancel

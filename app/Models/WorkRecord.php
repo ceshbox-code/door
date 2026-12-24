@@ -7,6 +7,15 @@ use App\Helpers\Dates;
 
 final class WorkRecord
 {
+    /** Для менеджера на приёмке: расценка и суммы мастеров не передаются (ТЗ 2.3). */
+    public static function withoutMoney(array $presented): array
+    {
+        $presented['unit_price'] = null;
+        $presented['total_amount'] = null;
+        $presented['rate_id'] = null;
+        return $presented;
+    }
+
     /** Строка из WorkRecordRepository (с join-полями) -> представление для API. */
     public static function present(array $r): array
     {
@@ -31,9 +40,10 @@ final class WorkRecord
             'voided_at'    => Dates::toIso($r['voided_at']),
             'voided_by'    => $r['voided_by'] === null ? null : ['id' => (int) $r['voided_by'], 'full_name' => $r['voided_by_name']],
             'void_reason'  => $r['void_reason'],
-            // Приёмка директором (ТЗ 2.1): pending — ждёт приёмки, accepted — принята, rejected — не принята
+            // Приёмка (ТЗ 2.3): manager = null — принимает директор. pending — ждёт приёмки, accepted — принята, rejected — не принята
             'review'       => [
                 'status'          => $r['review_status'],
+                'manager'         => ($r['review_manager_id'] ?? null) === null ? null : ['id' => (int) $r['review_manager_id'], 'full_name' => $r['review_manager_name']],
                 'reviewed_at'     => Dates::toIso($r['reviewed_at']),
                 'reviewed_by'     => $r['reviewed_by'] === null ? null : ['id' => (int) $r['reviewed_by'], 'full_name' => $r['reviewed_by_name']],
                 'reject_reason'   => $r['reject_reason'],

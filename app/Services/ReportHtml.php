@@ -339,6 +339,52 @@ table.rec td.ph { text-align: center; }
         return $h;
     }
 
+    // ------------------------------------------------------------------ отчёт менеджера по мастерам (без сумм)
+
+    public static function masters(array $d): string
+    {
+        $labels = ['pending' => 'Ждёт приёмки', 'accepted' => 'Принято', 'rejected' => 'Не принято'];
+        $tz = $d['tz'];
+        $groups = [];
+        $doors = [];
+        $rows = [];
+        foreach ($d['items'] as $r) {
+            $key = $r['user_id'] . ':' . $r['work_type_id'] . ':' . $r['unit'];
+            if (!isset($groups[$key])) {
+                $groups[$key] = ['master' => (string) $r['user_name'], 'type' => (string) $r['work_type_name'], 'unit' => (string) $r['unit'],
+                    'total' => 0, 'accepted' => 0, 'pending' => 0, 'rejected' => 0, 'milli' => 0];
+            }
+            $groups[$key]['total']++;
+            $groups[$key][$r['review_status']]++;
+            $groups[$key]['milli'] += (int) round(((float) $r['quantity']) * 1000);   // тысячные — без накопления ошибки дробей
+            if ($r['door_number'] !== null) {
+                $doors[$r['door_number']] = true;
+            }
+            $rows[] = [
+                Format::dateTime($r['completed_at'], $tz), (string) $r['door_number'], (string) $r['work_type_name'],
+                (string) $r['user_name'], self::qty((string) $r['quantity'], (string) $r['unit']), $labels[$r['review_status']],
+            ];
+        }
+        usort($groups, static fn(array $a, array $b): int => [$a['master'], $a['type']] <=> [$b['master'], $b['type']]);
+        $summary = [];
+        foreach ($groups as $g) {
+            $summary[] = [$g['master'], $g['type'], (string) $g['total'], (string) $g['accepted'], (string) $g['pending'], (string) $g['rejected'],
+                self::qty(number_format($g['milli'] / 1000, 3, '.', ''), $g['unit'])];
+        }
+
+        $h = self::kpi([['Работ', (string) count($rows)], ['Дверей', (string) count($doors)]]);
+        if ($d['total'] > count($rows)) {
+            $h .= '<p class="note"><b>Показаны первые ' . count($rows) . ' из ' . (int) $d['total'] . ' работ. Сузьте период.</b></p>';
+        }
+        $h .= '<h2>Свод по мастерам</h2>' . self::table([
+            ['t' => 'Мастер'], ['t' => 'Вид работы'], ['t' => 'Работ', 'num' => true], ['t' => 'Принято', 'num' => true],
+            ['t' => 'Ждёт', 'num' => true], ['t' => 'Не принято', 'num' => true], ['t' => 'Кол-во', 'num' => true],
+        ], $summary);
+        return $h . '<h2>Работы</h2>' . self::table([
+            ['t' => 'Дата'], ['t' => 'Дверь'], ['t' => 'Вид работы'], ['t' => 'Мастер'], ['t' => 'Кол-во', 'num' => true], ['t' => 'Приёмка'],
+        ], $rows);
+    }
+
     // ------------------------------------------------------------------ вспомогательное
 
     private static function iso(?string $iso, string $tz, bool $dateOnly = false): string

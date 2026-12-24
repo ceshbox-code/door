@@ -63,7 +63,7 @@ final class WorkRecordEditService
                 }
                 if ($row['review_status'] !== 'pending') {
                     $msg = $row['review_status'] === 'accepted'
-                        ? 'Работа уже принята директором, изменить её нельзя.'
+                        ? 'Работа уже принята, изменить её нельзя.'
                         : 'Работа отклонена: используйте «Исправить и отправить».';
                     throw new ApiException('NOT_EDITABLE', $msg, 409, ['review_status' => $row['review_status']]);
                 }

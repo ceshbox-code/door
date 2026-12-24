@@ -50,8 +50,14 @@ final class PhotoService
         return array_map([Photo::class, 'present'], $this->photos->listByRecord($recordId));
     }
 
-    private function canSeeRecord(array $actor, int $ownerId): bool
+    private function canSeeRecord(array $actor, int $ownerId, ?array $record = null): bool
     {
+        // Менеджер на приёмке: фото действующих работ по дверям, назначенных ему (ТЗ 2.3)
+        if ($record !== null && Permissions::can($actor['role'], 'work.review_assigned') && $record['voided_at'] === null
+            && $record['door_id'] !== null && $record['review_manager_id'] !== null
+            && (int) $record['review_manager_id'] === (int) $actor['id']) {
+            return true;
+        }
         return Permissions::can($actor['role'], 'photos.view')
             || (Permissions::can($actor['role'], 'work.view_own') && $ownerId === (int) $actor['id']);
     }
@@ -62,7 +68,8 @@ final class PhotoService
      */
     private function canSeePhoto(array $actor, array $photo): bool
     {
-        if ($this->canSeeRecord($actor, (int) $photo['owner_id'])) {
+        $record = ['voided_at' => $photo['record_voided_at'], 'door_id' => $photo['record_door_id'], 'review_manager_id' => $photo['review_manager_id']];
+        if ($this->canSeeRecord($actor, (int) $photo['owner_id'], $record)) {
             return true;
         }
         return Permissions::can($actor['role'], 'stock.view')
@@ -73,7 +80,7 @@ final class PhotoService
     public function forRecord(array $actor, int $recordId): array
     {
         $rec = $recordId > 0 ? $this->records->findDetailed($recordId) : null;
-        if ($rec === null || !$this->canSeeRecord($actor, (int) $rec['user_id'])) {
+        if ($rec === null || !$this->canSeeRecord($actor, (int) $rec['user_id'], $rec)) {
             throw new ApiException('NOT_FOUND', 'Запись о работе не найдена', 404);
         }
         return $this->forRecordId($recordId);

@@ -54,7 +54,8 @@ final class NotificationService
                     return null;
                 }
                 return $c + ['executor_id' => (int) $r['user_id'], 'executor_name' => $r['full_name'], 'type_name' => $r['type_name'],
-                    'door_number' => $r['door_number'], 'amount' => $r['total_amount'], 'can_fix' => $new['can_fix'] ?? null];
+                    'door_number' => $r['door_number'], 'amount' => $r['total_amount'], 'can_fix' => $new['can_fix'] ?? null,
+                    'review_manager_id' => (int) ($r['review_manager_id'] ?? 0)];
             case 'price':
                 $r = $this->repo->priceContext($entityId);
                 return $r === null ? null : $c + ['manager_id' => (int) $r['proposed_by'], 'manager_name' => $r['manager_name'], 'door_number' => $r['door_number'], 'price' => $r['price']];

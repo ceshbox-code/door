@@ -21,7 +21,7 @@ final class PhotoRepository
     public function findWithOwner(int $id): ?array
     {
         $st = Database::pdo()->prepare(
-            'SELECT p.*, wr.user_id AS owner_id, wr.voided_at AS record_voided_at
+            'SELECT p.*, wr.user_id AS owner_id, wr.voided_at AS record_voided_at, wr.door_id AS record_door_id, wr.review_manager_id
              FROM photos p JOIN work_records wr ON wr.id = p.work_record_id
              WHERE p.id = ? AND p.deleted_at IS NULL'
         );
