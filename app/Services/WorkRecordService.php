@@ -12,6 +12,8 @@ use App\Helpers\Input;
 use App\Helpers\Money;
 use App\Helpers\ReviewPolicy;
 require_once __DIR__ . '/../Helpers/ReviewPolicy.php';
+use App\Helpers\VoidPolicy;
+require_once __DIR__ . '/../Helpers/VoidPolicy.php';
 use App\Models\Door;
 use App\Models\WorkRecord;
 use App\Repositories\AdjustmentRepository;
@@ -462,6 +464,34 @@ final class WorkRecordService
         }
     }
 
+    public function assignManager(array $actor, int $id, array $input, string $ip): array
+    {
+        $managerId = isset($input['manager_id']) ? Input::id($input['manager_id']) : null;
+        if ($managerId === null || !in_array($managerId, array_map('intval', array_column($this->users->activeManagers(), 'id')), true)) {
+            throw new ApiException('MANAGER_INVALID', 'Выберите действующего менеджера', 422);
+        }
+        return Tx::run(function () use ($actor, $id, $managerId, $ip) {
+            $row = $id > 0 ? $this->records->findDetailed($id, true) : null;
+            if ($row === null) {
+                throw new ApiException('NOT_FOUND', 'Запись о работе не найдена', 404);
+            }
+            if ($row['voided_at'] !== null) {
+                throw new ApiException('ALREADY_VOIDED', 'Запись уже аннулирована', 409);
+            }
+            if ($row['door_id'] === null) {
+                throw new ApiException('MANAGER_NEEDS_DOOR', 'Менеджер назначается только на работу с дверью', 409);
+            }
+            $old = $row['review_manager_id'] === null ? null : (int) $row['review_manager_id'];
+            if ($old !== $managerId) {
+                // Меняется только закрепление: статус приёмки, кто принял и суммы не трогаем
+                $this->records->setReviewManager($id, $managerId);
+                $this->audit->log((int) $actor['id'], 'work_record.assign_manager', 'work_record', $id,
+                    ['review_manager_id' => $old], ['review_manager_id' => $managerId], null, $ip);
+            }
+            return $this->presentFor($actor, $this->records->findDetailed($id));
+        });
+    }
+
     public function void(array $actor, int $id, array $input, string $ip): array
     {
         $reason = WorkRecordValidator::reason($input);
@@ -471,8 +501,20 @@ final class WorkRecordService
             if ($row === null) {
                 throw new ApiException('NOT_FOUND', 'Запись о работе не найдена', 404);
             }
+            // Кто может аннулировать: директор — любую работу, мастер — только свою и пока она не принята.
+            // Проверка под блокировкой строки: приёмка одновременно с аннулированием не проскочит
+            $deny = VoidPolicy::deny(
+                Permissions::can($actor['role'], 'work.void'), Permissions::can($actor['role'], 'work.void_own'),
+                (int) $actor['id'], (int) $row['user_id'], (string) $row['review_status']
+            );
+            if ($deny === VoidPolicy::NOT_FOUND) {
+                throw new ApiException('NOT_FOUND', 'Запись о работе не найдена', 404);
+            }
             if ($row['voided_at'] !== null) {
                 throw new ApiException('ALREADY_VOIDED', 'Запись уже аннулирована', 409);
+            }
+            if ($deny === VoidPolicy::ACCEPTED) {
+                throw new ApiException('VOID_ACCEPTED_FORBIDDEN', 'Работа уже принята: аннулировать её может только директор.', 409);
             }
             // Финансовые последствия (ТЗ 6.1): историю выплат не удаляем и не переписываем — фиксируем корректировками
             $run = $this->payroll->activeRunForRecord($id);

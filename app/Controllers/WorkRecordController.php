@@ -46,6 +46,11 @@ final class WorkRecordController extends BaseController
         return Response::ok($this->records->void($r->user, self::id($r, 'Запись о работе не найдена'), $r->json(), $r->ip));
     }
 
+    public function assignManager(Request $r): Response
+    {
+        return Response::ok($this->records->assignManager($r->user, self::id($r, 'Запись о работе не найдена'), $r->json(), $r->ip));
+    }
+
     public function accept(Request $r): Response
     {
         return Response::ok($this->records->accept($r->user, self::id($r, 'Запись о работе не найдена'), $r->ip));

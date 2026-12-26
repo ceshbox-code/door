@@ -101,13 +101,14 @@ return static function (Router $router): void {
     // 12.6 Выполненные работы (исполнитель видит только свои — проверка в сервисе)
     $router->post('/api/v1/work-records',             Guard::auth([$works, 'store'],  'work.register'));
     $router->get('/api/v1/work-records',              Guard::auth([$works, 'index'],  ['work.view_own', 'work.view_all', 'work.review_assigned']));
-    $router->get('/api/v1/review-managers', Guard::auth([new \App\Controllers\ReviewCountController(), 'managers'], 'work.register'));  // выбор менеджера при регистрации
+    $router->get('/api/v1/review-managers', Guard::auth([new \App\Controllers\ReviewCountController(), 'managers'], ['work.register', 'work.assign_manager']));  // выбор менеджера при регистрации
     $router->get('/api/v1/review-masters', Guard::auth([new \App\Controllers\ReviewCountController(), 'masters'], 'work.review_assigned'));  // мастера для отчёта менеджера
     $router->get('/api/v1/work-records/pending-count', Guard::auth([new \App\Controllers\ReviewCountController(), 'pendingCount'], ['work.review', 'work.review_assigned']));  // счётчик приёмки
     $router->get('/api/v1/work-records/{id}',         Guard::auth([$works, 'show'],   ['work.view_own', 'work.view_all', 'work.review_assigned']));
-    $router->post('/api/v1/work-records/{id}/void',   Guard::auth([$works, 'void'],   'work.void'));
+    $router->post('/api/v1/work-records/{id}/void',   Guard::auth([$works, 'void'],   ['work.void', 'work.void_own']));  // мастер — своя непринятая, директор — любая
 
     // Приёмка директором или назначенным менеджером (ТЗ 2.3; чья работа — проверка в сервисе); исправление отклонённой работы — владелец (проверка в сервисе)
+    $router->post('/api/v1/work-records/{id}/manager', Guard::auth([$works, 'assignManager'], 'work.assign_manager'));  // директор: назначить или сменить менеджера
     $router->post('/api/v1/work-records/{id}/accept', Guard::auth([$works, 'accept'], ['work.review', 'work.review_assigned']));
     $router->post('/api/v1/work-records/{id}/reject', Guard::auth([$works, 'reject'], ['work.review', 'work.review_assigned']));
     $router->post('/api/v1/work-records/{id}/resubmit', Guard::auth([$works, 'resubmit'], 'work.register'));
@@ -160,6 +161,10 @@ return static function (Router $router): void {
     $router->get('/api/v1/export/pdf/photos',       Guard::auth([$exp, 'photos'],     'reports.export'));
     $router->get('/api/v1/export/pdf/sales',       Guard::auth([$exp, 'sales'],      'reports.export'));
     $router->get('/api/v1/export/pdf/payroll/{id}', Guard::auth([$exp, 'payslip'],    ['reports.export', 'finance.view_own']));
+    $router->get('/api/v1/export/pdf/table',        Guard::auth([$exp, 'table'],      'reports.export'));     // PDF тех же наборов, что CSV/XLSX
+    $router->get('/api/v1/export/pdf/my-stock',     Guard::auth([$exp, 'myStock'],    'stock.view'));         // менеджер: малый склад
+    $router->get('/api/v1/export/pdf/my-sales',     Guard::auth([$exp, 'mySales'],    'sales.create'));       // менеджер: только свои продажи
+    $router->get('/api/v1/export/csv/payroll/{id}', Guard::auth([$exp, 'payslipCsv'], ['reports.export', 'finance.view_own']));
     $router->get('/api/v1/export/csv',              Guard::auth([$exp, 'csv'],        'reports.export'));
     $router->get('/api/v1/export/xlsx',             Guard::auth([$exp, 'xlsx'],       'reports.export'));
 

@@ -39,6 +39,10 @@ final class WorkTypeService
         if (isset($query['q']) && is_string($query['q'])) {
             $f['q'] = trim($query['q']);
         }
+        // Форма регистрации: только виды работ, по которым у исполнителя действует расценка
+        if ((string) ($query['with_rate'] ?? '') === '1') {
+            $f['rate_user_id'] = (int) $actor['id'];
+        }
         [$page, $per] = Input::paging($query, 100);
         [$rows, $total] = $this->types->search($f, $per, ($page - 1) * $per);
         return ['items' => array_map([WorkType::class, 'present'], $rows), 'page' => $page, 'per_page' => $per, 'total' => $total];

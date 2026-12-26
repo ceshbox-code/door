@@ -96,6 +96,92 @@ final class ExportController extends BaseController
         return $this->pdf($r, 'payslip', $d, ReportHtml::payslip($d), 'P', ['payroll_run_id' => $id], 'payslip_' . $id);
     }
 
+    // ------------------------------------------------------- PDF табличных наборов и CSV расчётного листа
+
+    public function table(Request $r): Response
+    {
+        [$name, $f, $ds] = $this->dataset($r);
+        return $this->datasetPdf($r, $name, $f, $ds);
+    }
+
+    /** Менеджер: только малый склад. Фильтры из запроса не берутся. */
+    public function myStock(Request $r): Response
+    {
+        $f = ReportFilters::fromQuery(['period' => 'this_month']);
+        $x = \App\Services\SalesReportService::filters(['location' => 'small_warehouse']);
+        return $this->datasetPdf($r, 'stock', $f, (new \App\Services\SalesReportService())->dataset('stock', $f, $x));
+    }
+
+    /** Менеджер: только свои продажи — продавец берётся из сессии, а не из запроса. */
+    public function mySales(Request $r): Response
+    {
+        $f = ReportFilters::fromQuery(array_intersect_key($r->query, ['date_from' => 1, 'date_to' => 1]));
+        $x = \App\Services\SalesReportService::filters(['seller_id' => (string) $r->user['id'], 'status' => 'all']);
+        return $this->datasetPdf($r, 'sales', $f, (new \App\Services\SalesReportService())->dataset('sales', $f, $x));
+    }
+
+    private function datasetPdf(Request $r, string $name, array $f, \App\Services\Dataset $ds): Response
+    {
+        if (count($ds->rows) > 5000) {
+            throw new ApiException('REPORT_TOO_LARGE', 'Для PDF слишком много строк (максимум 5000). Сузьте период или скачайте CSV.', 422);
+        }
+        $tz = (string) Config::get('app.timezone', 'UTC');
+        $num = ['int', 'money', 'qty'];
+        $cell = static function (string $type, $v) use ($tz): string {
+            // текст — без «апострофа от формул», он нужен только для Excel
+            return $type === 'text' ? (string) $v : \App\Services\CsvWriter::cell($type, $v, 'comma', $tz);
+        };
+        $cols = array_map(static fn(array $c): array => ['t' => $c['title'], 'num' => in_array($c['type'], $num, true)], $ds->columns);
+        $rows = [];
+        foreach ($ds->rows as $row) {
+            $rows[] = array_map(static fn(array $c): string => $cell($c['type'], $row[$c['key']] ?? null), $ds->columns);
+        }
+        $total = null;
+        if ($ds->totals !== null) {
+            $total = [];
+            foreach ($ds->columns as $i => $c) {
+                $total[] = array_key_exists($c['key'], $ds->totals) ? $cell($c['type'], $ds->totals[$c['key']]) : ($i === 0 ? 'ИТОГО' : '');
+            }
+        }
+        $data = $this->reports->base($ds->title, $f);
+        $data['filters'] = [];
+        $html = '';
+        foreach ($ds->meta as $line) {
+            $html .= '<div class="sub">' . ReportHtml::e($line) . '</div>';
+        }
+        $html .= ReportHtml::table($cols, $rows, $total);
+        return $this->pdf($r, $name, $data, $html, count($cols) > 6 ? 'L' : 'P', ['rows' => count($rows)]);
+    }
+
+    /** Права те же, что у PDF расчётного листа: их проверяет ReportService::payslip. */
+    public function payslipCsv(Request $r): Response
+    {
+        $id = self::id($r, 'Расчёт не найден');
+        $d = $this->reports->payslip($r->user, $id);
+        $cols = [];
+        foreach ([['date', 'Дата', 'datetime'], ['door', 'Дверь', 'text'], ['work', 'Вид работы', 'text'], ['qty', 'Количество', 'qty'],
+            ['unit', 'Ед.', 'text'], ['price', 'Расценка', 'money'], ['sum', 'Сумма', 'money']] as [$key, $title, $type]) {
+            $cols[] = ['key' => $key, 'title' => $title, 'type' => $type];
+        }
+        $rows = [];
+        foreach ($d['run']['items'] as $it) {
+            $rows[] = [
+                'date' => gmdate('Y-m-d H:i:s', (int) strtotime((string) $it['completed_at'])), 'door' => $it['door_number'],
+                'work' => $it['work_type_name'] . ($it['voided'] ? ' (аннулирована, в итог не входит)' : ''),
+                'qty' => $it['quantity'], 'unit' => $it['unit'], 'price' => $it['unit_price'], 'sum' => $it['voided'] ? null : $it['total_amount'],
+            ];
+        }
+        $s = $d['summary'];
+        foreach (['Начислено по расчёту' => 'accrued', 'Корректировки' => 'adjustments', 'Итого начислений' => 'total_accrued',
+            'Выплачено' => 'paid', 'Остаток к выплате' => 'remaining', 'Переплата' => 'overpayment'] as $label => $key) {
+            $rows[] = ['work' => $label, 'sum' => $s[$key]];
+        }
+        $ds = new \App\Services\Dataset('Расчётный лист', $cols, $rows);
+        $this->audit->log((int) $r->user['id'], 'report.export', 'report', null, null,
+            ['report' => 'payslip', 'format' => 'csv', 'payroll_run_id' => $id], null, $r->ip);
+        return Response::download($this->export->csv($ds, 'comma'), 'text/csv; charset=utf-8', 'payslip_' . $id . '_' . gmdate('Ymd-His') . '.csv');
+    }
+
     private function pdf(Request $r, string $report, array $data, string $html, string $orientation, array $audit, ?string $name = null): Response
     {
         @set_time_limit(180);

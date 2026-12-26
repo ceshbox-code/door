@@ -205,4 +205,9 @@ final class WorkRecordRepository
         $st->execute([$id]);
         return (bool) $st->fetchColumn();
     }
+
+    public function setReviewManager(int $id, int $managerId): void
+    {
+        Database::pdo()->prepare('UPDATE work_records SET review_manager_id = ? WHERE id = ?')->execute([$managerId, $id]);
+    }
 }

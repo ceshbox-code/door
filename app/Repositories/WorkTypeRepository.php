@@ -36,6 +36,11 @@ final class WorkTypeRepository
             $where[] = 'name LIKE ?';
             $args[] = '%' . addcslashes($f['q'], '%_\\') . '%';
         }
+        if (isset($f['rate_user_id'])) {
+            $where[] = 'EXISTS (SELECT 1 FROM work_rates wr WHERE wr.work_type_id = work_types.id AND wr.user_id = ?'
+                . ' AND wr.valid_from <= UTC_TIMESTAMP() AND (wr.valid_to IS NULL OR wr.valid_to > UTC_TIMESTAMP()))';
+            $args[] = (int) $f['rate_user_id'];
+        }
         $w = $where ? ' WHERE ' . implode(' AND ', $where) : '';
         $pdo = Database::pdo();
         $st = $pdo->prepare('SELECT COUNT(*) FROM work_types' . $w);

@@ -243,7 +243,7 @@
         out.appendChild(h('table', { class: 'resp' },
           h('thead', {}, h('tr', {}, ['Номер', 'Качество', manager ? null : 'Склад', 'Цена', ''].filter(t => t !== null).map(t => h('th', {}, t)))),
           h('tbody', {}, d.items.map(r => h('tr', { class: 'click', onclick: () => doorModal(ctx, r.id, load) },
-            h('td', { 'data-l': 'Номер' }, r.number), h('td', { 'data-l': 'Качество' }, gradeTag(r.grade)),
+            h('td', { 'data-l': 'Номер' }, r.number, (window.DoorInfo || []).map(f => f(ctx, r.number))), h('td', { 'data-l': 'Качество' }, gradeTag(r.grade)),
             manager ? null : h('td', { 'data-l': 'Склад' }, L.locationName(r.location)),
             h('td', { 'data-l': 'Цена' }, priceCell(r)), h('td', { 'data-l': '' }, actionCell(r)))))));
         out.appendChild(pager(d.page, d.per_page, d.total, p => { page = p; load(); window.scrollTo(0, 0); }));
@@ -301,7 +301,7 @@
         out.appendChild(h('table', { class: 'resp' },
           h('thead', {}, h('tr', {}, ['Дата', 'Дверь', 'Качество', 'Цена', 'Покупатель', 'Оплата', manager ? null : 'Менеджер', 'Статус'].filter(t => t !== null).map(t => h('th', {}, t)))),
           h('tbody', {}, d.items.map(s => h('tr', { class: 'click', onclick: () => saleModal(ctx, s, load) },
-            h('td', { 'data-l': 'Дата' }, dt(s.created_at)), h('td', { 'data-l': 'Дверь' }, s.door_number), h('td', { 'data-l': 'Качество' }, gradeTag(s.door_grade)),
+            h('td', { 'data-l': 'Дата' }, dt(s.created_at)), h('td', { 'data-l': 'Дверь' }, s.door_number, (window.DoorInfo || []).map(f => f(ctx, s.door_number))), h('td', { 'data-l': 'Качество' }, gradeTag(s.door_grade)),
             h('td', { 'data-l': 'Цена', class: 'money right' }, money(s.sale_price)), h('td', { 'data-l': 'Покупатель' }, s.buyer || '—'), h('td', { 'data-l': 'Оплата' }, s.payment_method),
             manager ? null : h('td', { 'data-l': 'Менеджер' }, s.sold_by_name || '—'),
             h('td', { 'data-l': 'Статус' }, s.is_active ? tag('действует', 'ok') : tag('отменена', 'void')))))));
@@ -415,8 +415,143 @@
   window.addEventListener('online', refreshBadge);
   window.addEventListener('hashchange', () => { stopped = false; paintBadge(); });
 
-  w.Views.stock = stock;
-  w.Views.sales = sales;
+  // ------------------------------------------------------------------ отчёты менеджера: склад и продажи
+
+  /** Добавляет вкладки «Список / Отчёт». */
+  const withReport = (label, page, report) => (ctx, root, param) => {
+    const tabs = h('div', { class: 'tabs', role: 'tablist' }), main = h('div'), rep = h('div');
+    const show = key => {
+      clear(tabs);
+      [['main', label], ['report', 'Отчёт']].forEach(([k, text]) => tabs.appendChild(
+        h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === key), onclick: () => show(k) }, text)));
+      main.classList.toggle('hidden', key !== 'main');
+      rep.classList.toggle('hidden', key !== 'report');
+      if (key === 'report') { clear(rep); report(ctx, rep); }           // каждый раз свежие данные
+    };
+    root.append(tabs, main, rep);
+    show('main');
+    return page(ctx, main, param);
+  };
+
+  async function fetchAll(url, query) {
+    let items = [], total = 0;
+    for (let page = 1; page <= 25; page++) {
+      const d = await Api.get(url, { ...query, page, per_page: 200 });
+      items = items.concat(d.items); total = d.total;
+      if (items.length >= total || !d.items.length) break;
+    }
+    return { items, total };
+  }
+
+  const kopecks = v => Math.round(Number(v || 0) * 100);
+  const rubles = k => money((k / 100).toFixed(2));
+
+  function csvButton(name, rows) {
+    return h('button', { class: 'btn secondary', type: 'button', onclick: () => {
+      // Апостроф перед = + - @ не даёт Excel выполнить текст как формулу
+      const cell = v => { let s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+      const text = '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
+      const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })), download: name });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } }, 'Скачать CSV');
+  }
+
+  function table(head, rows) {
+    return h('table', { class: 'resp' }, h('thead', {}, h('tr', {}, head.map(t => h('th', {}, t)))),
+      h('tbody', {}, rows.map(r => h('tr', {}, r.map((v, i) => h('td', { 'data-l': head[i] }, String(v)))))));
+  }
+
+  const cut = (d) => d.total > d.items.length ? alert('err', 'В отчёт вошли ' + d.items.length + ' из ' + d.total + '.') : null;
+
+  /** Кнопка «Скачать PDF»: файл формирует сервер. Менеджеру доступны только адреса со своими данными. */
+  function pdfButton(ctx, own, dataset, query) {
+    const msg = h('div');
+    const b = h('button', { class: 'btn secondary', type: 'button', onclick: async () => {
+      clear(msg); b.disabled = true;
+      try {
+        if (ctx.role === 'manager') await Api.download('/export/pdf/' + own, query);
+        else await Api.download('/export/pdf/table', { ...query, dataset });
+      } catch (e) { clear(msg).appendChild(errBox(e)); }
+      b.disabled = false;
+    } }, 'Скачать PDF');
+    return h('span', {}, b, msg);
+  }
+
+  async function stockReport(ctx, root) {
+    root.appendChild(h('h1', {}, 'Отчёт по складу'));
+    const out = h('div', {}, h('p', { class: 'muted' }, 'Загрузка…'));
+    root.appendChild(out);
+    try {
+      let d;
+      if (ctx.role === 'manager') d = await fetchAll('/stock', {});
+      else {                                                   // остальным — главный и малый склад
+        const [a, b] = await Promise.all(['main_warehouse', 'small_warehouse'].map(location => fetchAll('/stock', { location })));
+        d = { items: a.items.concat(b.items), total: a.total + b.total };
+      }
+      const groups = new Map();
+      let priced = 0, value = 0;
+      d.items.forEach(r => {
+        const name = L.gradeName(r.grade);
+        let g = groups.get(name);
+        if (!g) groups.set(name, g = { total: 0, none: 0, pending: 0, approved: 0, rejected: 0, sum: 0 });
+        g.total++; g[r.price_state]++;
+        if (r.approved_price) { g.sum += kopecks(r.approved_price); value += kopecks(r.approved_price); priced++; }
+      });
+      clear(out);
+      out.append(...[cut(d),
+        h('p', { class: 'muted' }, (ctx.role === 'manager' ? 'Малый склад' : 'Главный и малый склад') + ' на текущий момент.'),
+        h('div', { class: 'grid' }, box('Дверей', String(d.items.length)), box('С утверждённой ценой', String(priced)), box('Сумма по утверждённым ценам', rubles(value))),
+        d.items.length ? table(['Качество', 'Дверей', 'Без цены', 'На утверждении', 'Утверждена', 'Отклонена', 'Сумма'],
+          [...groups].map(([name, g]) => [name, g.total, g.none, g.pending, g.approved, g.rejected, rubles(g.sum)]))
+          : h('p', { class: 'muted' }, 'На складе нет дверей.'),
+        pdfButton(ctx, 'my-stock', 'stock', { period: 'this_month' }),
+        csvButton('sklad.csv', [['Номер', 'Качество', 'Состояние цены', 'Утверждённая цена']]
+          .concat(d.items.map(r => [r.number, L.gradeName(r.grade), r.price_state_name, r.approved_price ? r.approved_price.replace('.', ',') : ''])))].filter(Boolean));
+    } catch (e) { clear(out).appendChild(errBox(e)); }
+  }
+
+  function salesReport(ctx, root) {
+    root.appendChild(h('h1', {}, 'Отчёт по продажам'));
+    const picker = periodPicker('this_month', () => load());
+    const out = h('div');
+    root.append(h('div', { class: 'card' }, h('label', {}, 'Период'), picker.el), out);
+    let seq = 0;
+    async function load() {
+      let p = picker.get();
+      if (p.date_from === '' || p.date_to === '') return;
+      if (p.period) p = Views.presetToDates(p.period);
+      const mine = ++seq;
+      clear(out).appendChild(h('p', { class: 'muted' }, 'Загрузка…'));
+      try {
+        const d = await fetchAll('/sales', { ...p, status: 'all' });
+        if (mine !== seq) return;
+        const active = d.items.filter(s => s.is_active);
+        const revenue = active.reduce((n, s) => n + kopecks(s.sale_price), 0);
+        const group = key => {
+          const m = new Map();
+          active.forEach(s => { const k = key(s); const g = m.get(k) || { count: 0, sum: 0 }; g.count++; g.sum += kopecks(s.sale_price); m.set(k, g); });
+          return [...m].map(([k, g]) => [k, g.count, rubles(g.sum)]);
+        };
+        clear(out);
+        out.append(...[cut(d),
+          h('div', { class: 'grid' }, box('Продано дверей', String(active.length)), box('Выручка', rubles(revenue)),
+            box('Средняя цена', active.length ? rubles(Math.round(revenue / active.length)) : '—'), box('Отменено продаж', String(d.items.length - active.length))),
+          active.length ? h('h2', {}, 'По качеству') : null,
+          active.length ? table(['Качество', 'Продано', 'Выручка'], group(s => L.gradeName(s.door_grade))) : null,
+          active.length ? h('h2', {}, 'По способу оплаты') : null,
+          active.length ? table(['Оплата', 'Продано', 'Выручка'], group(s => s.payment_method)) : null,
+          pdfButton(ctx, 'my-sales', 'sales', { ...p, status: 'all' }),
+          d.items.length ? csvButton('prodazhi.csv', [['Дата', 'Дверь', 'Качество', 'Цена', 'Покупатель', 'Оплата', 'Статус']]
+            .concat(d.items.map(s => [dt(s.created_at), s.door_number, L.gradeName(s.door_grade), s.sale_price.replace('.', ','), s.buyer || '', s.payment_method, s.is_active ? 'действует' : 'отменена'])))
+            : h('p', { class: 'muted' }, 'Продаж за этот период нет.')].filter(Boolean));
+      } catch (e) { if (mine === seq) clear(out).appendChild(errBox(e)); }
+    }
+    load();
+  }
+
+  w.Views.stock = withReport('Склад', stock, stockReport);
+  w.Views.sales = withReport('Продажи', sales, salesReport);
   w.Views.prices = prices;
   w.StockUI = { doorModal, gradeDialog, refreshBadge, warehouseBlock };
 })(window);

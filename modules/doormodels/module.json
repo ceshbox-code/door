@@ -1,0 +1,5 @@
+{"name":"doormodels","title":"Модели дверей","version":"1.0.0","description":"Модель двери по штрихкоду.",
+ "permissions":{"master":["doormodels.scan","doormodels.view"],"owner":["doormodels.scan","doormodels.view"],"director":["doormodels.view","doormodels.manage"],"manager":["doormodels.view"]},
+ "ui":{"scripts":["doormodels.js"],
+  "routes":[{"path":"doormodels","view":"doormodels","need":["doormodels.view"],"title":"Модели дверей"}],
+  "menu":[{"role":"director","path":"doormodels","after":"works"},{"role":"owner","path":"doormodels","after":"works"}]}}

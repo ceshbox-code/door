@@ -92,6 +92,7 @@
     if (method !== 'GET' && S.me && S.me.csrf) { headers['X-CSRF-Token'] = S.me.csrf; }
     var init = { method: method, credentials: 'same-origin', cache: 'no-store', headers: headers };
     if (opts.body) { init.body = opts.body; }
+    if (opts.json) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.json); }
     return global.fetch(API + path, init).then(function (res) {
       return res.json().catch(function () { return null; }).then(function (json) {
         if (res.status === 401) { S.me = null; }
@@ -330,6 +331,7 @@
     var area = h('div');
     var actions = h('div');
     actions.appendChild(h('button', { type: 'button', class: 'dr-act', text: 'Изменить', onclick: function () { showForm(it, area, 'edit'); } }));
+    actions.appendChild(voidButton(it, area));
     actions.appendChild(h('button', { type: 'button', class: 'dr-act sec', text: 'История и фото', onclick: function (ev) { showHistory(it, area, ev.currentTarget); } }));
     card.appendChild(actions);
     card.appendChild(area);
@@ -353,9 +355,44 @@
       area.appendChild(h('div', { class: 'dr-m', text: 'Исправление не разрешено. Зарегистрируйте работу заново.' }));
     }
     actions.appendChild(h('button', { type: 'button', class: 'dr-act sec', text: 'История и фото', onclick: function (ev) { showHistory(it, area, ev.currentTarget); } }));
+    actions.appendChild(voidButton(it, area));
     card.appendChild(actions);
     card.appendChild(area);
     return card;
+  }
+
+  /* ---------- аннулирование своей непринятой работы ---------- */
+
+  function voidButton(it, area) {
+    return h('button', { type: 'button', class: 'dr-act sec', text: 'Аннулировать', onclick: function () {
+      if (area.__void) { return; }
+      var reason = h('textarea', { maxlength: '1000' });
+      var msg = h('div');
+      var ok = h('button', { type: 'button', class: 'dr-act', text: 'Аннулировать работу' });
+      var cancel = h('button', { type: 'button', class: 'dr-act sec', text: 'Отмена', onclick: function () { area.removeChild(box); area.__void = null; } });
+      var box = h('div', { class: 'dr-form' }, [
+        h('label', { text: 'Причина аннулирования' }), reason,
+        h('div', { class: 'dr-m', text: 'Запись и фотографии сохранятся в истории.' }),
+        msg, ok, cancel
+      ]);
+      ok.addEventListener('click', function () {
+        msg.textContent = '';
+        var text = reason.value.trim();
+        if (text.length < 3) { msg.appendChild(h('div', { class: 'dr-err', text: 'Укажите причину (не короче 3 символов).' })); return; }
+        ok.disabled = true; cancel.disabled = true;
+        ensureMe().then(function () { return api('POST', '/work-records/' + it.id + '/void', { json: { reason: text } }); })
+          .then(function () {
+            S.delay = POLL_MS;
+            refresh(false);
+            if (S.panelOpen) { loadList(); }
+          }).catch(function (e) {
+            msg.appendChild(h('div', { class: 'dr-err', text: e.message }));
+            ok.disabled = false; cancel.disabled = false;
+          });
+      });
+      area.__void = box;
+      area.appendChild(box);
+    } });
   }
 
   function showHistory(it, area, btn) {

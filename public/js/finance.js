@@ -181,6 +181,7 @@
         const b = h('button', { class: 'btn secondary', type: 'button' }, 'PDF расчётный лист');
         b.addEventListener('click', async () => { b.disabled = true; try { await Api.download('/export/pdf/payroll/' + id); } catch (e) { clear(msg).appendChild(errBox(e)); } b.disabled = false; });
         actions.appendChild(b);
+        actions.appendChild(h('button', { class: 'btn secondary', type: 'button', onclick: async () => { try { await Api.download('/export/csv/payroll/' + id); } catch (e) { clear(msg).appendChild(errBox(e)); } } }, 'CSV расчётный лист'));
       }
       if (manage && r.status !== 'cancelled') {
         actions.appendChild(h('button', { class: 'btn danger', type: 'button', onclick: () => reasonDialog('Отмена расчёта №' + id, 'Работы расчёта освободятся для нового расчёта. Если по расчёту есть выплаты, сначала отмените их.', 'Отменить расчёт', reason => Api.post('/payroll-runs/' + id + '/cancel', { reason }), refresh) }, 'Отменить расчёт'));

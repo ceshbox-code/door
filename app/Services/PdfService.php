@@ -38,9 +38,25 @@ final class PdfService
             . '<td width="60%">' . $e($base['org']) . ' · ' . $e($base['title']) . ' · сформировано ' . $e($base['generated']) . '</td>'
             . '<td width="40%" align="right">Страница {PAGENO} из {nbpg}</td></tr></table>'
         );
+        // Фото встроены в HTML (base64), поэтому строка большая. mPDF разбирает её регулярными выражениями
+        // и падает, если строка длиннее pcre.backtrack_limit (по умолчанию 1 000 000).
+        $html = ReportHtml::layout($base, $bodyHtml);
+        ini_set('pcre.backtrack_limit', (string) max((int) ini_get('pcre.backtrack_limit'), strlen($html) * 2));
+        self::ensureMemory(512);
+
         $mpdf->WriteHTML(ReportHtml::css(), \Mpdf\HTMLParserMode::HEADER_CSS);
-        $mpdf->WriteHTML(ReportHtml::layout($base, $bodyHtml), \Mpdf\HTMLParserMode::HTML_BODY);
+        $mpdf->WriteHTML($html, \Mpdf\HTMLParserMode::HTML_BODY);
         return $mpdf->Output('', \Mpdf\Output\Destination::STRING_RETURN);
+    }
+
+    /** Поднимает лимит памяти на время отчёта, если он меньше (фотоотчёту мало 128 МБ). */
+    private static function ensureMemory(int $megabytes): void
+    {
+        $v = trim((string) ini_get('memory_limit'));
+        $bytes = (int) $v * ([ 'G' => 1073741824, 'M' => 1048576, 'K' => 1024 ][strtoupper(substr($v, -1))] ?? 1);
+        if ($bytes > 0 && $bytes < $megabytes * 1048576) {
+            ini_set('memory_limit', $megabytes . 'M');
+        }
     }
 
     /**

@@ -22,12 +22,12 @@
     return box;
   }
 
-  /** Карточка выполненной работы (+ фотографии, аннулирование для администратора). */
+  /** Карточка выполненной работы (+ фотографии, аннулирование: директор или мастер до приёмки). */
   function workModal(ctx, rec, onChanged) {
     modal(close => {
       const kv = h('dl', { class: 'kv' },
         h('dt', {}, 'Вид работы'), h('dd', {}, rec.work_type.name),
-        h('dt', {}, 'Дверь'), h('dd', {}, !rec.door ? '—' : can(ctx, 'doors.view') || can(ctx, 'doors.lookup') ? h('a', { href: '#/doors/' + rec.door.number, onclick: close }, rec.door.number) : rec.door.number),
+        h('dt', {}, 'Дверь'), h('dd', {}, !rec.door ? '—' : can(ctx, 'doors.view') || can(ctx, 'doors.lookup') ? h('a', { href: '#/doors/' + rec.door.number, onclick: close }, rec.door.number) : rec.door.number, rec.door ? doorInfo(ctx, rec.door.number) : null),
         h('dt', {}, 'Исполнитель'), h('dd', {}, rec.user.full_name),
         h('dt', {}, 'Количество'), h('dd', {}, qty(rec.quantity) + ' ' + rec.unit),
         rec.door_grade ? [h('dt', {}, 'Качество двери'), h('dd', {}, GRADE_NAMES[rec.door_grade] || rec.door_grade)] : null,
@@ -56,13 +56,34 @@
       if (canFixOwn(ctx, rec)) {
         actions.appendChild(h('button', { class: 'btn', onclick: () => fixDialog(rec, () => { close(); onChanged && onChanged(); }) }, 'Исправить'));
       }
-      if (can(ctx, 'work.void') && rec.status === 'active') {
+      if (can(ctx, 'work.assign_manager') && rec.status === 'active' && rec.door) {
+        actions.appendChild(h('button', { class: 'btn secondary', onclick: () => managerDialog(rec, () => { close(); onChanged && onChanged(); }) },
+          rec.review && rec.review.manager ? 'Сменить менеджера' : 'Назначить менеджера'));
+      }
+      if (canVoid(ctx, rec)) {
         actions.appendChild(h('button', { class: 'btn danger', onclick: () => voidDialog(rec, () => { close(); onChanged && onChanged(); }) }, 'Аннулировать'));
       }
       actions.appendChild(h('button', { class: 'btn secondary', onclick: close }, 'Закрыть'));
       return [h('h1', {}, 'Работа №' + rec.id, ' ', reviewTag(rec)),
         kv, reviewable && rec.door_grade ? h('p', { class: 'muted' }, can(ctx, 'doors.grade') ? 'Качество будет записано в дверь после приёмки. Изменить его можно в карточке двери (кнопка «Изменить качество»).' : 'Качество будет записано в дверь после приёмки. Если оценка неверна, не принимайте работу и разрешите исправление: мастер изменит качество.') : null,
         h('h2', {}, 'Фотографии'), photoGallery(rec.id), actions];
+    });
+  }
+
+  function managerDialog(rec, done) {
+    modal(close => {
+      const sel = h('select', {}, h('option', { value: '' }, 'Выберите менеджера…'));
+      const msg = h('div');
+      loadManagers().then(list => list.forEach(m => sel.appendChild(h('option', { value: m.id }, m.full_name))));
+      const ok = h('button', { class: 'btn', onclick: async () => {
+        if (!sel.value) { clear(msg).appendChild(alert('err', 'Выберите менеджера')); return; }
+        ok.disabled = true;
+        try { await Api.post('/work-records/' + rec.id + '/manager', { manager_id: Number(sel.value) }); close(); done(); }
+        catch (e) { clear(msg).appendChild(errBox(e)); ok.disabled = false; }
+      } }, 'Сохранить');
+      return [h('h1', {}, 'Менеджер работы №' + rec.id),
+        h('p', { class: 'muted' }, 'Сейчас: ' + (rec.review && rec.review.manager ? rec.review.manager.full_name : 'не закреплён') + '. Приёмка и начисление не меняются.'),
+        sel, msg, h('div', { class: 'row', style: 'margin-top:1rem' }, ok, h('button', { class: 'btn secondary', onclick: close }, 'Отмена'))];
     });
   }
 
@@ -91,6 +112,10 @@
     const [label, cls] = REVIEW[r.status] || [r.status, ''];
     return h('span', { class: 'tag ' + cls }, r.status === 'rejected' && r.can_fix ? label + ' · можно исправить' : label);
   }
+  // Только отображение: права проверяет сервер
+  const canVoid = (ctx, rec) => rec.status === 'active' && (can(ctx, 'work.void')
+    || (can(ctx, 'work.void_own') && rec.user.id === ctx.user.id && !!rec.review && rec.review.status !== 'accepted'));
+
   const canFixOwn = (ctx, rec) => can(ctx, 'work.register') && rec.status === 'active' && rec.review && rec.review.status === 'rejected'
     && rec.review.can_fix === true && rec.user.id === ctx.user.id;
 
@@ -166,22 +191,22 @@
       h('tbody', {}, items.map(r => h('tr', { class: 'click', onclick: () => workModal(ctx, r, reload) },
         h('td', { 'data-l': '№' }, String(r.id)),
         h('td', { 'data-l': 'Дата' }, dt(r.completed_at)),
-        h('td', { 'data-l': 'Дверь' }, r.door ? r.door.number : '—'),
+        h('td', { 'data-l': 'Дверь' }, r.door ? [r.door.number, ...doorInfo(ctx, r.door.number)] : '—'),
         h('td', { 'data-l': 'Вид' }, r.work_type.name),
         h('td', { 'data-l': 'Исполнитель' }, r.user.full_name),
         h('td', { 'data-l': 'Кол-во' }, qty(r.quantity) + ' ' + r.unit),
         money$ ? h('td', { 'data-l': 'Сумма', class: 'money right' }, money(r.total_amount)) : null,
         h('td', { 'data-l': 'Статус' }, reviewTag(r),
-          r.status === 'active' && r.review && r.review.manager && (can(ctx, 'work.register') || (can(ctx, 'work.review') && r.review.status === 'pending')) ? h('div', { class: 'muted' }, 'Менеджер: ' + r.review.manager.full_name) : null,
+          r.status === 'active' && r.review && r.review.manager && (can(ctx, 'work.register') || can(ctx, 'work.assign_manager')) ? h('div', { class: 'muted' }, 'Менеджер: ' + r.review.manager.full_name) : null,
           r.status === 'active' && r.review && r.review.status === 'rejected' && r.review.reject_reason ? h('div', { class: 'rejnote' }, 'Причина: ' + r.review.reject_reason) : null)))));
   }
 
-  async function loadTypes(all) {
+  async function loadTypes(all, rated) {
     // Список активных видов работ запоминается на телефоне, чтобы форму регистрации можно было открыть без связи.
     if (!all && w.Offline && !Offline.Net.online) { const c = await Offline.cachedWorkTypes(); if (c) return c; }
     try {
-      const d = await Api.get('/work-types', { per_page: 200, ...(all ? {} : { is_active: 1 }) });
-      if (!all && w.Offline) Offline.cacheWorkTypes(d.items);
+      const d = await Api.get('/work-types', { per_page: 200, ...(all ? {} : { is_active: 1 }), ...(rated ? { with_rate: 1 } : {}) });
+      if (rated && w.Offline) Offline.cacheWorkTypes(d.items);
       return d.items;
     } catch (e) {
       if (!all && w.Offline && e && e.code === 'NETWORK') { const c = await Offline.cachedWorkTypes(); if (c) return c; }
@@ -208,7 +233,8 @@
 
   async function home(ctx, root) {
     root.appendChild(h('h1', {}, 'Главная'));
-    await (can(ctx, 'stats.view') ? homeStats(ctx, root) : can(ctx, 'finance.view_own') ? homeMaster(ctx, root) : homeStock(ctx, root));
+    await (can(ctx, 'stats.view') ? homeStats(ctx, root) : can(ctx, 'finance.view_own') ? homeMaster(ctx, root)
+      : can(ctx, 'work.review_assigned') ? homeManager(ctx, root) : homeStock(ctx, root));
     if (w.Offline && can(ctx, 'work.register')) { const q = await Offline.panel(ctx); if (q) root.appendChild(q); }     // неотправленные работы
     // вход по биометрии перенесён в «Настройки»
   }
@@ -240,6 +266,82 @@
     }
     box.appendChild(list.items.length ? worksTable(ctx, list.items, () => route()) : h('p', { class: 'muted' }, 'Пока нет зарегистрированных работ.'));
     if (list.total > 10) box.appendChild(h('p', {}, h('a', { href: '#/works' }, 'Все мои работы →')));
+  }
+
+  /** Главная менеджера: приёмка, малый склад, свои продажи. Каждый блок грузится отдельно: сбой одного не прячет остальные. */
+  function homeManager(ctx, root) {
+    const stockOn = Roles.canOpen(ctx.role, ctx.permissions, 'stock');
+    const salesOn = Roles.canOpen(ctx.role, ctx.permissions, 'sales');
+    const month = presetToDates('this_month');
+    const link = (href, label, value, cls) => h('a', { href, style: 'text-decoration:none;color:inherit' }, stat(label, value, cls));
+    function block(title, load) {
+      const body = h('div', {}, h('p', { class: 'muted' }, 'Загрузка…'));
+      root.append(h('h2', {}, title), body);
+      const run = () => load().then(nodes => { clear(body); nodes.forEach(n => n && body.appendChild(n)); })
+        .catch(e => clear(body).appendChild(errBox(e)));
+      run();
+      return run;
+    }
+
+    const reload = () => { review(); accepted(); };
+    const review = block('Приёмка', async () => {
+      const d = await Api.get('/work-records', { review_status: 'pending', per_page: 200 });
+      const oldest = d.items.slice().sort((a, b) => String(a.completed_at).localeCompare(String(b.completed_at))).slice(0, 5);
+      return [
+        h('div', { class: 'grid' }, link('#/review', 'Ждёт моей приёмки', String(d.total), d.total ? 'debt' : '')),
+        d.total ? h('p', {}, h('a', { class: 'btn big', href: '#/review' }, 'Принять работы')) : h('p', { class: 'muted' }, 'Непринятых работ нет.'),
+        oldest.length ? h('h3', {}, 'Ждут дольше всех') : null,
+        oldest.length ? worksTable(ctx, oldest, reload) : null,
+      ];
+    });
+    const accepted = block('Мои мастера за этот месяц', async () => {
+      const count = status => Api.get('/work-records', { ...month, review_status: status, per_page: 1 }).then(d => d.total);
+      const [ok, wait, no, list] = await Promise.all([count('accepted'), count('pending'), count('rejected'),
+        Api.get('/work-records', { ...month, per_page: 200 })]);
+      const by = new Map();
+      list.items.forEach(r => {
+        let x = by.get(r.user.id);
+        if (!x) by.set(r.user.id, x = { name: r.user.full_name, total: 0, accepted: 0, pending: 0, rejected: 0 });
+        x.total++; x[r.review.status]++;
+      });
+      const head = ['Мастер', 'Работ', 'Принято', 'Ждёт', 'Не принято'];
+      return [
+        h('div', { class: 'grid' }, stat('Принято', String(ok)), stat('Ждёт приёмки', String(wait), wait ? 'debt' : ''), stat('Не принято', String(no), no ? 'over' : '')),
+        list.total > list.items.length ? h('p', { class: 'muted' }, 'Таблица по мастерам построена по последним ' + list.items.length + ' работам из ' + list.total + '.') : null,
+        by.size ? h('table', { class: 'resp' }, h('thead', {}, h('tr', {}, head.map(t => h('th', {}, t)))),
+          h('tbody', {}, [...by.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru')).map(x => h('tr', {},
+            [x.name, x.total, x.accepted, x.pending, x.rejected].map((v, i) => h('td', { 'data-l': head[i] }, String(v)))))))
+          : h('p', { class: 'muted' }, 'В этом месяце работ пока нет.'),
+      ];
+    });
+
+    if (stockOn) block('Малый склад', async () => {
+      const [all, unpriced, waiting, rejected] = await Promise.all([{}, { price_state: 'none' }, { price_state: 'pending' }, { price_state: 'rejected' }]
+        .map(q => Api.get('/stock', { ...q, per_page: 1 })));
+      return [
+        h('div', { class: 'grid' },
+          link('#/stock', 'Дверей на складе', String(all.total)),
+          link('#/stock', 'Без цены', String(unpriced.total), unpriced.total ? 'debt' : ''),
+          link('#/stock', 'Цена на утверждении', String(waiting.total)),
+          link('#/stock', 'Цена отклонена', String(rejected.total), rejected.total ? 'over' : '')),
+        h('p', {}, h('a', { class: 'btn big secondary', href: '#/stock' }, '📦 Открыть склад')),
+      ];
+    });
+    if (salesOn) block('Мои продажи', async () => {
+      const [today, m] = await Promise.all([presetToDates('today'), month]
+        .map(p => Api.get('/sales', { ...p, status: 'active', per_page: 5 })));
+      const head = ['Дверь', 'Цена', 'Покупатель'];
+      return [
+        h('div', { class: 'grid' },
+          stat('Продано сегодня', String(today.summary.count)), stat('Выручка сегодня', money(today.summary.revenue)),
+          stat('Продано за месяц', String(m.summary.count)), stat('Выручка за месяц', money(m.summary.revenue))),
+        m.items.length ? h('table', { class: 'resp' }, h('thead', {}, h('tr', {}, head.map(t => h('th', {}, t)))),
+          h('tbody', {}, m.items.map(s => h('tr', {},
+            [s.door_number, money(s.sale_price), s.buyer || '—'].map((v, i) => h('td', { 'data-l': head[i] }, String(v)))))))
+          : null,
+        h('p', {}, h('a', { href: '#/sales' }, 'Все продажи →')),
+      ];
+    });
   }
 
   /** Менеджер (ТЗ 2.2): финансовых прав нет, поэтому сводку мастера не запрашиваем. Экран склада — этап 4. */
@@ -314,8 +416,8 @@
     refreshDrafts();
     const holder = h('div'); root.appendChild(holder);
     let types;
-    try { types = await loadTypes(false); } catch (e) { holder.appendChild(errBox(e)); return; }
-    if (!types.length) { holder.appendChild(alert('err', 'Нет доступных видов работ. Обратитесь к администратору.')); return; }
+    try { types = await loadTypes(false, true); } catch (e) { holder.appendChild(errBox(e)); return; }
+    if (!types.length) { holder.appendChild(alert('err', 'Нет видов работ с назначенной расценкой. Обратитесь к администратору.')); return; }
     if (types.every(t => t.requires_grade === undefined)) {     // список из кэша телефона, сохранённого до обновления: без признака качества форма отправила бы ремонт без оценки
       holder.appendChild(alert('err', 'Список видов работ на телефоне устарел. Откройте этот экран один раз при подключении к интернету — после этого он будет работать и без связи.')); return;
     }
@@ -411,8 +513,8 @@
           r.gradeBox,
           h('label', {}, 'Фотографии (обязательно, для каждой работы свои)'),
           h('div', { class: 'row' },
-            h('button', { class: 'btn secondary', type: 'button', onclick: () => r.camera.click() }, '📷 Сделать фото'),
-            h('button', { class: 'btn secondary', type: 'button', onclick: () => r.gallery.click() }, '🖼 Из галереи')),
+            h('button', { class: 'btn secondary btn-camera', type: 'button', onclick: () => r.camera.click() }, '📷 Сделать фото'),
+            h('button', { class: 'btn secondary btn-gallery', type: 'button', onclick: () => r.gallery.click() }, '🖼 Из галереи')),
           r.camera, r.gallery, r.thumbs,
           h('label', { for: 'c' + n }, 'Комментарий'), r.comment);
         r.el = h('div', { class: 'card work-row' },
@@ -496,7 +598,7 @@
           const t = r.type();
           const mode = door ? 'existing' : doorMode === 'new' ? (i === 0 ? 'new' : 'follow') : 'none';
           return { key: r.key, files: r.files, attempted: !!firstAttempted && i === 0, fields: { work_type_id: t.id, work_type_name: t.name, unit: t.unit, quantity: qtyOf(r), door_grade: needsGrade(t) ? r.grade.value : '', manager_id: mode === 'none' ? '' : managerId(),
-            door_mode: mode, door_number: door || '', comment: r.comment.value.trim(), group: mode === 'new' || mode === 'follow' ? group : '' } };
+            door_mode: mode, door_number: door || '', comment: r.comment.value.trim(), group: mode === 'new' || mode === 'follow' ? group : '', ...Object.assign({}, ...extras.map(x => x.fields())) } };
         });
         try { savedOffline(await Offline.addDrafts(ctx.user.id, items), rows.filter(r => r.status === 'done').map(r => r.rec)); }
         catch (e) {
@@ -505,6 +607,7 @@
         }
       }
 
+      let extras = [];
       async function sendAll() {
         if (busy) return;
         clear(msg);
@@ -555,6 +658,7 @@
           }
         }
         prog.classList.add('hidden');
+        if (door && doneCount()) for (const x of extras) x.done(door);
         setBusy(false);
         if (rows.every(r => r.status === 'done')) return success(rows.map(r => r.rec));
         renderDoor();
@@ -563,7 +667,9 @@
       }
 
       addRow();
-      holder.appendChild(h('div', {}, h('div', { class: 'card' }, doorBox, mgrBox), rowsBox,
+      // поля модулей под номером двери (например, штрихкод)
+      extras = (window.DoorExtras || []).map(f => f(ctx)).filter(Boolean);
+      holder.appendChild(h('div', {}, h('div', { class: 'card' }, doorBox, mgrBox, ...extras.map(x => x.el)), rowsBox,
         h('div', { class: 'row', style: 'margin-bottom:1rem' }, addBtn), msg, prog, submit));
       renderDoor();
     }
@@ -633,7 +739,7 @@
       h('label', {}, 'Период'), picker.el,
       h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Вид работы'), typeSel), h('div', {}, h('label', {}, 'Номер двери'), door),
         mgrFilter ? h('div', {}, h('label', {}, 'Менеджер'), mgrFilter) : null,
-        can(ctx, 'work.void') ? h('div', {}, h('label', {}, 'Статус'), status) : null),
+        can(ctx, 'work.view_all') || can(ctx, 'work.void_own') ? h('div', {}, h('label', {}, 'Статус'), status) : null),
       h('button', { class: 'btn', style: 'margin-top:.8rem', onclick: () => reset() }, 'Показать')), tabsBox, out);
 
     function reset() { page = 1; load(); }
@@ -644,7 +750,7 @@
       try {
         const d = await Api.get('/work-records', { ...q, work_type_id: typeSel.value, door_number: door.value.trim(),
           manager_id: mgrFilter ? mgrFilter.value : undefined,
-          status: can(ctx, 'work.void') ? status.value : undefined, review_status: tab === 'all' ? undefined : tab, page, per_page: 30 });
+          status: can(ctx, 'work.view_all') || can(ctx, 'work.void_own') ? status.value : undefined, review_status: tab === 'all' ? undefined : tab, page, per_page: 30 });
         drawTabs(d.review_counts);
         clear(out);
         out.appendChild(d.items.length ? worksTable(ctx, d.items, load) : h('p', { class: 'muted' }, 'В этом списке ничего нет.'));
@@ -671,9 +777,10 @@
           h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === key), onclick: () => show(k) }, label)));
         out.classList.toggle('hidden', key !== 'queue');
         report.classList.toggle('hidden', key !== 'report');
-        if (key === 'queue') load();
+        if (key === 'queue') queue();
         else if (!built) { built = true; managerReport(ctx, report); }
       };
+      const queue = managerQueue(ctx, out);
       root.append(tabs, out, report);
       setTimeout(() => show('queue'), 0);
     } else {
@@ -690,6 +797,66 @@
         out.appendChild(pager(d.page, d.per_page, d.total, p => { page = p; load(); window.scrollTo(0, 0); }));
       } catch (e) { clear(out).appendChild(errBox(e)); }
     }
+  }
+
+  /** Очередь приёмки менеджера: карточки с фото и кнопками, самые давние сверху, фильтр по мастеру. */
+  function managerQueue(ctx, root) {
+    const sum = h('div'), list = h('div');
+    const masterSel = h('select', { 'aria-label': 'Мастер' }, h('option', { value: '' }, 'Все мастера'));
+    let shown = 10, items = [], total = 0, seq = 0;
+    masterSel.addEventListener('change', () => { shown = 10; load(); });
+    Api.get('/review-masters').then(d => d.items.forEach(u => masterSel.appendChild(h('option', { value: u.id }, u.full_name)))).catch(() => { /* без списка — все мастера */ });
+    root.append(sum, h('div', { class: 'card' }, h('label', {}, 'Мастер'), masterSel), list);
+
+    function waiting(iso) {
+      const hours = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 3600000));
+      return hours < 1 ? 'меньше часа' : hours < 24 ? hours + ' ч' : Math.floor(hours / 24) + ' дн.';
+    }
+    function card(r) {
+      const msg = h('div');
+      const acc = h('button', { class: 'btn big', type: 'button', onclick: async () => {
+        acc.disabled = true; clear(msg);
+        try { await Api.post('/work-records/' + r.id + '/accept'); load(); }
+        catch (e) { acc.disabled = false; msg.appendChild(errBox(e)); }
+      } }, 'Принять');
+      return h('div', { class: 'card' },
+        h('h2', { style: 'margin-top:0' }, (r.door ? r.door.number + ' · ' : '') + r.work_type.name),
+        h('p', {}, r.user.full_name + ' · ' + qty(r.quantity) + ' ' + r.unit),
+        r.door_grade ? h('p', {}, 'Качество: ' + (GRADE_NAMES[r.door_grade] || r.door_grade)) : null,
+        h('p', { class: 'muted' }, 'Выполнено ' + dt(r.completed_at) + ' · ждёт ' + waiting(r.completed_at)),
+        r.comment ? h('p', {}, 'Комментарий: ' + r.comment) : null,
+        photoGallery(r.id), msg,
+        h('div', { class: 'row', style: 'margin-top:.8rem' }, acc,
+          h('button', { class: 'btn danger', type: 'button', onclick: () => rejectDialog(r, load) }, 'Не принять'),
+          h('button', { class: 'btn secondary', type: 'button', onclick: () => workModal(ctx, r, load) }, 'Подробнее')));
+    }
+    function draw() {
+      clear(list);
+      if (!items.length) { list.appendChild(h('div', { class: 'alert ok' }, 'Нет работ, ожидающих приёмки.')); return; }
+      items.slice(0, shown).forEach(r => list.appendChild(card(r)));
+      if (shown < items.length) list.appendChild(h('button', { class: 'btn secondary', type: 'button', onclick: () => { shown += 10; draw(); } }, 'Показать ещё'));
+    }
+    async function load() {
+      const mine = ++seq;
+      clear(list).appendChild(h('p', { class: 'muted' }, 'Загрузка…'));
+      try {
+        let all = [], count = 0;
+        for (let page = 1; page <= 10; page++) {
+          const d = await Api.get('/work-records', { review_status: 'pending', user_id: masterSel.value, page, per_page: 200 });
+          if (mine !== seq) return;
+          all = all.concat(d.items); count = d.total;
+          if (all.length >= count || !d.items.length) break;
+        }
+        items = all.sort((a, b) => String(a.completed_at).localeCompare(String(b.completed_at)));
+        total = count;
+        clear(sum).appendChild(h('div', { class: 'grid' },
+          stat('Ждёт приёмки', String(total), total ? 'debt' : ''),
+          stat('Дверей', String(new Set(items.filter(r => r.door).map(r => r.door.number)).size)),
+          stat('Самая давняя ждёт', items.length ? waiting(items[0].completed_at) : '—')));
+        draw();
+      } catch (e) { if (mine === seq) clear(list).appendChild(errBox(e)); }
+    }
+    return load;
   }
 
   const REVIEW_LABEL = { pending: 'Ждёт приёмки', accepted: 'Принято', rejected: 'Не принято' };
@@ -818,11 +985,15 @@
     load();
   }
 
+  // сведения модулей о двери (например, модель)
+  const doorInfo = (ctx, number, edit) => (window.DoorInfo || []).map(f => f(ctx, number, edit)).filter(Boolean);
+
   async function doorCard(ctx, root, number) {
     root.appendChild(h('p', {}, h('a', { href: '#/doors' }, '← К дверям')));
     let d;
     try { d = await Api.get('/doors/number/' + encodeURIComponent(number)); } catch (e) { root.appendChild(errBox(e)); return; }
     root.appendChild(h('h1', {}, 'Дверь ' + d.number));
+    root.append(...doorInfo(ctx, d.number, true));
     root.appendChild(h('p', { class: 'muted' }, 'Создана ' + dt(d.created_at)));
     if (d.grade !== undefined && can(ctx, 'doors.view')) {
       const SL = w.StockLogic;
@@ -858,7 +1029,7 @@
       ['stats-types', 'Статистика по видам работ'], ['stats-daily', 'Статистика по дням'], ['stats-doors', 'Статистика по дверям'],
       ['sales', 'Продажи'], ['stock', 'Остатки по складам (двери)'], ['stock-summary', 'Остатки по складам (сводка)']].map(([v, l]) => h('option', { value: v }, l)));
     const msg = h('div');
-    const payslips = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Расчётные листы (PDF)'), h('p', { class: 'muted' }, 'Загрузка…'));
+    const payslips = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Расчётные листы'), h('p', { class: 'muted' }, 'Загрузка…'));
     // ТЗ 2.2, 23.12: условия для отчётов «Продажи» и «Остатки по складам» (качество, менеджер, статус продаж, склад)
     const whGrade = h('select', {}, h('option', { value: '' }, 'Любое качество'), [['commercial', 'Товарная'], ['restored', 'Восстановленная'], ['substandard', 'Некондиционная']].map(([v, l]) => h('option', { value: v }, l)));
     const whSeller = managers.length ? h('select', {}, h('option', { value: '' }, 'Все менеджеры'), managers.map(m => h('option', { value: m.id }, m.full_name))) : null;
@@ -886,7 +1057,7 @@
     function loadPayslips(page) {
       page = page || 1;
       Api.get('/payroll-runs', { status: 'confirmed', user_id: userSel ? userSel.value : '', page, per_page: 15 }).then(d => {
-        const body = clear(payslips); body.appendChild(h('h2', { style: 'margin-top:0' }, 'Расчётные листы (PDF)'));
+        const body = clear(payslips); body.appendChild(h('h2', { style: 'margin-top:0' }, 'Расчётные листы'));
         if (userSel) body.appendChild(h('p', { class: 'muted' }, 'Показаны подтверждённые расчёты; исполнитель берётся из фильтра выше.'));
         body.appendChild(d.items.length ? h('table', { class: 'resp' },
           h('thead', {}, h('tr', {}, ['№', 'Исполнитель', 'Период', 'Сумма', ''].map(t => h('th', {}, t)))),
@@ -894,7 +1065,8 @@
             b.addEventListener('click', async () => { clear(msg); b.disabled = true; try { await Api.download('/export/pdf/payroll/' + r.id); } catch (e) { clear(msg).appendChild(errBox(e)); } b.disabled = false; });
             return h('tr', {},
             h('td', { 'data-l': '№' }, String(r.id)), h('td', { 'data-l': 'Исполнитель' }, r.user.full_name), h('td', { 'data-l': 'Период' }, day(r.period_from) + ' — ' + day(r.period_to)),
-            h('td', { 'data-l': 'Сумма', class: 'money right' }, money(r.total_amount)), h('td', {}, b)); })))
+            h('td', { 'data-l': 'Сумма', class: 'money right' }, money(r.total_amount)), h('td', {}, b, ' ',
+              h('button', { class: 'btn secondary', onclick: async () => { clear(msg); try { await Api.download('/export/csv/payroll/' + r.id); } catch (e) { clear(msg).appendChild(errBox(e)); } } }, 'CSV'))); })))
           : h('p', { class: 'muted' }, 'Подтверждённых расчётов нет.'));
         body.appendChild(pager(d.page, d.per_page, d.total, p => loadPayslips(p)));
       }).catch(e => { clear(payslips).appendChild(errBox(e)); });
@@ -907,11 +1079,19 @@
       msg,
       h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'PDF-отчёты'),
         h('div', { class: 'row' },
-          dl('Производственный отчёт', '/export/pdf/production'),
-          dl('Общий финансовый отчёт', '/export/pdf/finance'),
-          dl('Фотоотчёт', '/export/pdf/photos'),
-          dl('Продажи', '/export/pdf/sales', () => whExtra('sales'))),
-        h('label', {}, 'Отчёт по выплатам: статус'), h('div', { class: 'row' }, payStatus, dl('Отчёт по выплатам', '/export/pdf/payments', () => ({ status: payStatus.value }))),
+          dl('Производственный отчёт: PDF', '/export/pdf/production'),
+          dl('CSV (по видам работ)', '/export/csv', () => ({ dataset: 'stats-types' }))),
+        h('div', { class: 'row' },
+          dl('Общий финансовый отчёт: PDF', '/export/pdf/finance'),
+          dl('CSV (остатки по исполнителям)', '/export/csv', () => ({ dataset: 'balances' }))),
+        h('div', { class: 'row' },
+          dl('Фотоотчёт: PDF', '/export/pdf/photos'),
+          dl('CSV (список работ)', '/export/csv', () => ({ dataset: 'works' }))),
+        h('div', { class: 'row' },
+          dl('Продажи: PDF', '/export/pdf/sales', () => whExtra('sales')),
+          dl('CSV', '/export/csv', () => ({ dataset: 'sales', ...whExtra('sales') }))),
+        h('label', {}, 'Отчёт по выплатам: статус'), h('div', { class: 'row' }, payStatus, dl('Отчёт по выплатам: PDF', '/export/pdf/payments', () => ({ status: payStatus.value })),
+          dl('CSV', '/export/csv', () => ({ dataset: 'payments', status: payStatus.value }))),
         h('p', { class: 'muted' }, 'Фотоотчёт — не более 100 работ за раз; сузьте период или фильтры. Расчётный лист исполнителя формируется из карточки расчёта.')),
       h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Склад и продажи'),
         h('p', { class: 'muted' }, 'Условия для отчёта «Продажи» (PDF, CSV, XLSX) и таблиц «Остатки по складам»; период берётся из фильтров выше. Остатки — это состояние на момент формирования.'),
@@ -920,6 +1100,7 @@
             payslips,
       h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Таблицы CSV и XLSX'), h('label', {}, 'Набор данных'), dsSel,
         h('div', { class: 'row', style: 'margin-top:.8rem' },
+          dl('Скачать PDF', '/export/pdf/table', () => ({ dataset: dsSel.value, ...whExtra(dsSel.value) })),
           dl('Скачать CSV', '/export/csv', () => ({ dataset: dsSel.value, ...whExtra(dsSel.value) })),
           dl('Скачать XLSX', '/export/xlsx', () => ({ dataset: dsSel.value, ...whExtra(dsSel.value) })))));
   }

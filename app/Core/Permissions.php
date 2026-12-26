@@ -12,7 +12,7 @@ final class Permissions
 {
     public const ALL = [
         'users.manage', 'work_types.manage', 'work_types.view', 'work_types.view_all', 'rates.manage', 'rates.view',
-        'work.register', 'work.register_for_others', 'work.view_own', 'work.view_all', 'work.void', 'work.review', 'work.review_assigned',
+        'work.register', 'work.register_for_others', 'work.view_own', 'work.view_all', 'work.void', 'work.void_own', 'work.assign_manager', 'work.review', 'work.review_assigned',
         'doors.lookup', 'doors.view', 'doors.create', 'doors.grade',
         'photos.view', 'photos.delete',
         'finance.view_own', 'finance.view_all', 'finance.manage',
@@ -33,14 +33,15 @@ final class Permissions
     public const OWNER_EXCLUDED = [
         'work_types.manage', 'rates.manage', 'finance.manage', 'work.review', 'work.review_assigned',
         'doors.grade', 'prices.propose', 'prices.approve', 'sales.create', 'sales.void',
+        'work.void', 'work.void_own', 'work.assign_manager',
     ];
 
     private const MATRIX = [
         'master' => [
-            'work.register', 'work.view_own', 'work_types.view', 'doors.lookup', 'finance.view_own',
+            'work.register', 'work.view_own', 'work.void_own', 'work_types.view', 'doors.lookup', 'finance.view_own',
         ],
         'director' => [
-            'work.view_all', 'work.review', 'work_types.view', 'work_types.view_all', 'work_types.manage', 'rates.view', 'rates.manage', 'doors.view', 'doors.lookup', 'photos.view',
+            'work.view_all', 'work.void', 'work.assign_manager', 'work.review', 'work_types.view', 'work_types.view_all', 'work_types.manage', 'rates.view', 'rates.manage', 'doors.view', 'doors.lookup', 'photos.view',
             'finance.view_all', 'finance.manage', 'stats.view', 'reports.export',
             'doors.grade', 'stock.view', 'prices.approve', 'sales.view_all',
         ],

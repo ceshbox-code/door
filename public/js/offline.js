@@ -198,6 +198,7 @@
         try {
           const rec = await Api.upload('/work-records', buildForm(d, doorNumber, typeId), { 'Idempotency-Key': d.key });
           if (d.fields.door_mode === 'new' && d.fields.group && rec && rec.door && rec.door.number) await metaSet('group:' + d.fields.group, rec.door.number);
+          if (rec && rec.door) (window.DoorSent || []).forEach(f => f(rec.door.number, d.fields));
           await deleteDraft(d.id); sent++;
         } catch (e) {
           d.lastTry = { at: Date.now(), typeId, result: e.code === 'NETWORK' ? 'нет связи' : 'ответ сервера ' + (e.status || '') + ' ' + (e.code || '') };

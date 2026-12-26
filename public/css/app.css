@@ -131,3 +131,7 @@ body.has-dr-btn main{padding-bottom:6rem}
 .notif.unread{border-left-color:var(--accent);background:rgba(127,127,127,.06)}
 .notif.unread .nt{font-weight:700}
 .notif .nt{font-weight:500}.notif .nb{margin-top:.15rem}.notif .nd{font-size:.8rem;margin-top:.25rem}
+/* Кнопки мастера: фото, галерея, сканер */
+body.role-master .btn.btn-camera{background:#1d7a46;border-color:#1d7a46;color:#fff}
+body.role-master .btn.btn-gallery{background:#1f62a8;border-color:#1f62a8;color:#fff}
+body.role-master .btn.btn-scan{background:#b45309;border-color:#b45309;color:#fff}
